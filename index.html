@@ -192,6 +192,7 @@
           </div>
         </div>
         <div class="right">
+          <button class="icon" id="btn-mini" title="Mini reproductor y ecualizador (M o doble clic en la canción)"><svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm0 2v10h16V7H4Zm8 3h6v5h-6z"/></svg></button>
           <button class="icon" id="btn-lyrics" title="Letras en pantalla completa"><svg viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 1 4 4v4a4 4 0 0 1-8 0V7a4 4 0 0 1 4-4Zm-7 8h2a5 5 0 0 0 10 0h2a7 7 0 0 1-6 6.9V21h-2v-3.1A7 7 0 0 1 5 11Z"/></svg></button>
           <button class="icon" id="btn-queue" title="Cola"><svg viewBox="0 0 24 24"><path d="M3 6h13v2H3zm0 5h13v2H3zm0 5h8v2H3zm15-5 5 3.5-5 3.5z"/></svg></button>
           <button class="icon" id="btn-mute" title="Silenciar"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4Z"/></svg></button>
@@ -227,6 +228,42 @@
           </div>
         </div>
         <div class="ly-scroll" id="ly-scroll"><div class="ly-lines" id="ly-lines"></div></div>
+      </div>
+    </div>
+
+    <!-- Mini reproductor con ecualizador (tecla M o doble clic en la canción) -->
+    <div id="mini-view" class="hidden">
+      <div class="mini-bg" id="mini-bg"></div>
+      <div class="mini-card">
+        <div class="mini-top">
+          <div class="mini-art disc" id="mini-art"></div>
+          <div class="mini-info">
+            <div class="mini-title" id="mini-title">Nada sonando</div>
+            <div class="mini-artist" id="mini-artist"></div>
+            <div class="mini-progress"><input type="range" id="mini-seek" min="0" max="1000" value="0" /></div>
+            <div class="mini-times"><span id="mini-cur">0:00</span><span id="mini-dur">0:00</span></div>
+            <div class="controls">
+              <button class="icon" id="mini-prev"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zm3.5 7L19 5v14z"/></svg></button>
+              <button class="icon play" id="mini-play"><svg viewBox="0 0 24 24" id="mini-play-icon"><path d="M8 5v14l11-7z"/></svg></button>
+              <button class="icon" id="mini-next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM5 5l9.5 7L5 19z"/></svg></button>
+            </div>
+          </div>
+          <div class="mini-btns">
+            <button class="icon" id="mini-pin" title="Siempre visible"><svg viewBox="0 0 24 24"><path d="M16 3l5 5-2 2-1-1-4 4 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 4-4-1-1z"/></svg></button>
+            <button class="icon" id="mini-close" title="Volver (M o Esc)"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
+          </div>
+        </div>
+        <div class="mini-tabs">
+          <button class="mini-tab active" data-tab="eq">Ecualizador</button>
+          <button class="mini-tab" data-tab="lyrics">Letras</button>
+          <label class="eq-switch"><input type="checkbox" id="eq-on" /><span></span> Activo</label>
+        </div>
+        <div class="mini-panel" id="mini-eq">
+          <div class="eq-bands" id="eq-bands"></div>
+          <div class="eq-presets" id="eq-presets"></div>
+          <div class="eq-note" id="eq-note"></div>
+        </div>
+        <div class="mini-panel hidden" id="mini-lyrics"><div class="mini-ly" id="mini-ly"></div></div>
       </div>
     </div>
 

@@ -82,12 +82,17 @@ class YouTubeAudio extends EventTarget {
 export class PlayerEngine extends EventTarget {
   constructor({ ytMount, onModeChange }) {
     super();
-    this.html = new Audio();
+    this.html = new Audio(); // Jamendo y otras fuentes remotas
     this.html.preload = "auto";
+    this.local = new Audio(); // música local: es la única que pasa por el ecualizador
+    this.local.preload = "auto";
+    // Pedir el audio en modo CORS desde el principio: así el ecualizador se puede conectar
+    // en cualquier momento sin recargar la canción (el protocolo asset de Tauri lo permite).
+    this.local.crossOrigin = "anonymous";
     this.yt = new YouTubeAudio(ytMount);
     this.active = this.html;
     this.onModeChange = onModeChange;
-    for (const engine of [this.html, this.yt]) {
+    for (const engine of [this.html, this.local, this.yt]) {
       for (const type of EVENTS) {
         engine.addEventListener(type, () => {
           if (engine === this.active) this.dispatchEvent(new Event(type));
@@ -97,21 +102,39 @@ export class PlayerEngine extends EventTarget {
   }
 
   get isYouTube() { return this.active === this.yt; }
+  get isLocal() { return this.active === this.local; }
+
+  /** Conecta el ecualizador al reproductor de música local (la primera vez recarga la canción). */
+  enableEq(eq) {
+    if (eq.ctx) { eq.resume(); return true; }
+    const el = this.local;
+    if (el.crossOrigin !== "anonymous" && el.currentSrc) {
+      // (respaldo) si se cargó sin CORS, recargar en el mismo punto
+      el.crossOrigin = "anonymous";
+      const t = el.currentTime, wasPlaying = !el.paused;
+      const src = el.currentSrc;
+      el.src = src;
+      el.addEventListener("loadedmetadata", () => { el.currentTime = t; if (wasPlaying) el.play(); }, { once: true });
+    }
+    const ok = eq.attach(el);
+    eq.resume();
+    return ok;
+  }
 
   /** Carga una canción: si tiene `yt` usa YouTube, si no <audio>. */
   async load(track) {
     const wantYt = !!track.yt;
-    const next = wantYt ? this.yt : this.html;
+    const next = wantYt ? this.yt : track.local ? this.local : this.html;
     if (next !== this.active) {
       // Parar el que estaba sonando
-      if (this.active === this.html) { this.html.pause(); this.html.removeAttribute("src"); this.html.load(); }
-      else this.yt.stop();
+      if (this.active === this.yt) this.yt.stop();
+      else { this.active.pause(); this.active.removeAttribute("src"); this.active.load(); }
       next.volume = this.active.volume;
       this.active = next;
     }
     this.onModeChange?.(wantYt);
     if (wantYt) await this.yt.load(track.yt);
-    else this.html.src = track.src;
+    else next.src = track.src;
   }
 
   play() { return this.active.play(); }
@@ -121,5 +144,5 @@ export class PlayerEngine extends EventTarget {
   set currentTime(t) { this.active.currentTime = t; }
   get duration() { return this.active.duration; }
   get volume() { return this.active.volume; }
-  set volume(v) { this.html.volume = v; this.yt.volume = v; }
+  set volume(v) { this.html.volume = v; this.local.volume = v; this.yt.volume = v; }
 }

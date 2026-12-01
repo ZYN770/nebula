@@ -8,7 +8,7 @@
 Reproductor de música minimalista para Linux (y pronto Android). Sin anuncios, de código abierto y con ventana transparente.
 
 > [!NOTE]
->  **Proyecto en desarrollo.** Nebula está hecho con IA usando [Claude Code](https://claude.com/claude-code), de Anthropic. Todavía es una versión temprana (0.3), así que puede tener errores y algunas cosas van a cambiar. Si encontrás un problema, abrí un *issue*.
+>  **Proyecto en desarrollo.** Nebula está hecho con IA usando [Claude Code](https://claude.com/claude-code), de Anthropic. Todavía es una versión temprana (0.4), así que puede tener errores y algunas cosas van a cambiar. Si encontrás un problema, abrí un *issue*.
 
 ## Qué trae
 
@@ -16,6 +16,8 @@ Reproductor de música minimalista para Linux (y pronto Android). Sin anuncios, 
 - **Música libre de Jamendo**: explorá por género o buscá. Es legal y sin anuncios.
 - **Favoritas, cola, aleatorio y repetir** (todo / una).
 - **YouTube**: buscá cualquier canción y reproducila con el reproductor oficial de YouTube (con un mini video, como piden sus reglas). Necesita una clave de API gratis de Google: *console.cloud.google.com → YouTube Data API v3 → Credenciales → Crear clave de API*. Alcanza para unas 100 búsquedas por día y los resultados se guardan 24 horas.
+- **Mini reproductor con ecualizador** (tecla `M` o doble clic en la canción): carátula en forma de disco que gira, ecualizador de 10 bandas con ajustes (Rock, Pop, Bajos, Reggaetón…), letras y modo "siempre visible". El ecualizador funciona con la música local.
+- **Barra de progreso en forma de ola**, que se aplana en pausa.
 - **Letras en pantalla completa**: sincronizadas línea por línea, estilo karaoke. Salen de un archivo `.lrc` al lado de la canción, de la letra incrustada en el archivo o de [LRCLIB](https://lrclib.net). Tocá una línea para saltar a esa parte.
 - **Modo Clima y hora**: el fondo cambia solo según el clima real de tu ciudad (lluvia, nieve, tormenta con relámpagos, nubes, sol) y el cielo cambia de color según la hora (amanecer, día, atardecer, noche). Usa [Open-Meteo](https://open-meteo.com).
 - **Personalización**:
@@ -26,20 +28,20 @@ Reproductor de música minimalista para Linux (y pronto Android). Sin anuncios, 
   - Color de acento y tono del fondo a gusto.
   - Fondo de pantalla propio, o la carátula de la canción que está sonando.
   - Modo compacto.
-- **Atajos**: `Espacio` reproduce o pausa, `L` abre las letras, `F` pone pantalla completa, `Esc` cierra, `←`/`→` adelanta o atrasa 5 s, `Ctrl+←`/`Ctrl+→` cambia de canción, `Ctrl+F` busca.
+- **Atajos**: `Espacio` reproduce o pausa, `L` abre las letras, `M` el mini reproductor, `F` pone pantalla completa, `Esc` cierra, `←`/`→` adelanta o atrasa 5 s, `Ctrl+←`/`Ctrl+→` cambia de canción, `Ctrl+F` busca.
 
 ## Instalar
 
 En Debian, Ubuntu, Mint o Pop!_OS:
 
 ```bash
-sudo apt install ./Nebula_0.3.0_amd64.deb
+sudo apt install ./Nebula_0.4.0_amd64.deb
 ```
 
 En cualquier otra distro, usá el AppImage:
 
 ```bash
-chmod +x Nebula_0.3.0_amd64.AppImage && ./Nebula_0.3.0_amd64.AppImage
+chmod +x Nebula_0.4.0_amd64.AppImage && ./Nebula_0.4.0_amd64.AppImage
 ```
 
 ### NixOS
@@ -128,9 +130,9 @@ npm run tauri android build
 - [x] Temas, vidrio líquido y modo clima y hora
 - [ ] Probar la compilación en NixOS
 - [x] YouTube (reproductor oficial)
+- [x] Mini reproductor con ecualizador
 - [ ] Versión para Android
 - [ ] Listas de reproducción propias
-- [ ] Ecualizador
 
 ## Créditos
 

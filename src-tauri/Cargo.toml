@@ -1,6 +1,6 @@
 [package]
 name = "nebula"
-version = "0.3.0"
+version = "0.4.0"
 description = "Nebula: reproductor de música minimalista, transparente y sin anuncios"
 edition = "2021"
 license = "MIT"

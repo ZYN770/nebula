@@ -4,17 +4,20 @@ import { PERIODS, periodFor, describe, pickEffect, geocode, currentWeather } fro
 import { findLyrics, lineAt } from "./lyrics.js";
 import { PlayerEngine } from "./engine.js";
 import { searchYouTube } from "./youtube.js";
+import { WaveSeek, setWavePlayingSource, refreshWaveColors } from "./wave.js";
+import { Equalizer, BANDS, BAND_LABELS, PRESETS } from "./eq.js";
 
 // ---------- Tauri (con respaldo para probar en el navegador) ----------
 const isTauri = "__TAURI_INTERNALS__" in window;
 let tauri = null;
 if (isTauri) {
-  const [core, win, dialog] = await Promise.all([
+  const [core, win, dialog, dpi] = await Promise.all([
     import("@tauri-apps/api/core"),
     import("@tauri-apps/api/window"),
     import("@tauri-apps/plugin-dialog"),
+    import("@tauri-apps/api/dpi"),
   ]);
-  tauri = { invoke: core.invoke, fileSrc: core.convertFileSrc, win: win.getCurrentWindow(), open: dialog.open };
+  tauri = { invoke: core.invoke, fileSrc: core.convertFileSrc, win: win.getCurrentWindow(), open: dialog.open, LogicalSize: dpi.LogicalSize };
 }
 
 /** GET JSON: en la app lo hace Rust (sin CORS); en el navegador, fetch. */
@@ -41,6 +44,7 @@ const DEFAULTS = {
   jamendoId: "", compact: false, crossfade: true,
   glass: "normal", city: "", ytKey: "",
   lyricsStyle: "centered", lyBlur: 4, lyDim: 0.25, lyBg: "cover",
+  eqOn: false, eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eqPreset: "flat",
 };
 const ACCENTS = ["#8b7cff", "#ff6b9a", "#ff9f43", "#ffd166", "#3ff5c8", "#4cc9f0", "#5aa8ff", "#a0e75a", "#ffffff"];
 let settings = { ...DEFAULTS, ...store.get("settings", {}) };
@@ -75,6 +79,7 @@ function applySettings() {
   $$(".fx-opt").forEach((b) => b.classList.toggle("active", b.dataset.fx === s.fx));
   $$(".swatch").forEach((b) => b.classList.toggle("active", b.dataset.c === s.accent));
   store.set("settings", s);
+  refreshWaveColors();
 }
 
 // ---------- Modo "Clima y hora" ----------
@@ -423,7 +428,7 @@ function placeYouTube() {
   const box = $("#yt-box");
   if (box.classList.contains("hidden")) return;
   requestAnimationFrame(() => {
-    const slot = lyricsOpen ? $("#ly-cover") : $("#yt-slot");
+    const slot = miniOpen ? $("#mini-art") : lyricsOpen ? $("#ly-cover") : $("#yt-slot");
     const r = slot.getBoundingClientRect();
     if (r.width >= 200 && r.height >= 200) {
       box.classList.add("docked");
@@ -614,6 +619,7 @@ function updateNowPlaying() {
   $("#np-like").classList.toggle("on", !!t && liked.has(t.id));
   document.title = t ? `${t.title} · ${t.artist}` : "Nebula";
   if (lyricsOpen) loadLyricsFor(t);
+  if (miniOpen) updateMini();
   if ("mediaSession" in navigator && t) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album, artwork: t.coverUrl ? [{ src: t.coverUrl }] : [] });
   }
@@ -676,8 +682,8 @@ function updateModes() {
 
 const PLAY = `<path d="M8 5v14l11-7z"/>`;
 const PAUSE = `<path d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/>`;
-audio.addEventListener("play", () => { $("#play-icon").innerHTML = PAUSE; $("#ly-play-icon").innerHTML = PAUSE; $$(".row-track.playing").forEach((r) => r.classList.remove("paused")); });
-audio.addEventListener("pause", () => { $("#play-icon").innerHTML = PLAY; $("#ly-play-icon").innerHTML = PLAY; $$(".row-track.playing").forEach((r) => r.classList.add("paused")); });
+audio.addEventListener("play", () => { document.body.classList.add("is-playing"); $("#play-icon").innerHTML = PAUSE; $("#ly-play-icon").innerHTML = PAUSE; $("#mini-play-icon").innerHTML = PAUSE; if (audio.isLocal && eq.enabled) audio.enableEq(eq); $$(".row-track.playing").forEach((r) => r.classList.remove("paused")); });
+audio.addEventListener("pause", () => { document.body.classList.remove("is-playing"); $("#play-icon").innerHTML = PLAY; $("#ly-play-icon").innerHTML = PLAY; $("#mini-play-icon").innerHTML = PLAY; $$(".row-track.playing").forEach((r) => r.classList.add("paused")); });
 audio.addEventListener("ended", () => next(true));
 let errorSkips = 0;
 audio.addEventListener("error", () => {
@@ -761,6 +767,8 @@ function bind() {
   document.addEventListener("keydown", (e) => {
     if (e.target.matches("input[type=text], input[type=search]")) { if (e.key === "Escape") e.target.blur(); return; }
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+    else if (e.key === "Escape" && miniOpen) toggleMini(false);
+    else if (e.key.toLowerCase() === "m" && !e.ctrlKey) toggleMini();
     else if (e.key === "Escape" && lyricsOpen) closeLyrics();
     else if (e.key.toLowerCase() === "l" && !e.ctrlKey) (lyricsOpen ? closeLyrics() : openLyrics());
     else if (e.key.toLowerCase() === "f" && !e.ctrlKey && lyricsOpen) toggleFullscreen();
@@ -846,7 +854,8 @@ async function loadLyricsFor(t) {
   $("#ly-artist").textContent = t ? t.artist : "Poné una canción para ver la letra";
   setLyArt(t?.coverUrl || null);
   if (t?.yt) hiResCover(t).then((u) => u && current()?.id === t.id && setLyArt(u));
-  $("#ly-source").textContent = "";
+  $("#ly-source").textContent = t ? `${t.title} · ${t.artist}` : "";
+  $("#ly-source").title = "";
   lyrics = null;
   lyActive = -2;
   const box = $("#ly-lines");
@@ -868,7 +877,7 @@ async function loadLyricsFor(t) {
     return;
   }
   lyrics = found;
-  $("#ly-source").textContent = (found.synced ? "Letra sincronizada · " : "Letra · ") + found.source;
+  $("#ly-source").title = (found.synced ? "Letra sincronizada · " : "Letra · ") + found.source;
   scroll.classList.toggle("plain", !found.synced);
   box.classList.toggle("ly-plain", !found.synced);
   box.innerHTML = found.lines.map((l, i) => `<div class="ly-line ${l.text ? "" : "empty"}" data-i="${i}">${escapeHtml(l.text) || ""}</div>`).join("");
@@ -906,8 +915,6 @@ let lySeeking = false;
 function bindLyrics() {
 
   $("#btn-lyrics").onclick = openLyrics;
-  $("#np-cover").onclick = openLyrics;
-  $("#np-cover").style.cursor = "pointer";
   $("#ly-close").onclick = closeLyrics;
   $("#ly-fs").onclick = toggleFullscreen;
   $("#ly-play").onclick = togglePlay;
@@ -923,6 +930,178 @@ function bindLyrics() {
   seek.addEventListener("input", () => { lySeeking = true; setFill(seek); });
   seek.addEventListener("change", () => { if (audio.duration) audio.currentTime = (seek.value / 1000) * audio.duration; lySeeking = false; lyActive = -2; });
   addEventListener("resize", () => (lyActive = -2));
+}
+
+// ---------- Mini reproductor + ecualizador ----------
+const eq = new Equalizer(settings.eqGains, settings.eqOn);
+let miniOpen = false;
+let miniTab = "eq";
+let miniRaf = 0;
+let miniLyrics = null;
+let savedSize = null;
+let pinned = false;
+
+async function toggleMini(force) {
+  const open = force ?? !miniOpen;
+  if (open === miniOpen) return;
+  miniOpen = open;
+  if (open && lyricsOpen) closeLyrics();
+  document.body.classList.toggle("mini-open", open);
+  $("#mini-view").classList.toggle("hidden", !open);
+  if (open) { updateMini(); cancelAnimationFrame(miniRaf); miniRaf = requestAnimationFrame(miniLoop); }
+  else cancelAnimationFrame(miniRaf);
+  placeYouTube();
+  setTimeout(placeYouTube, 400);
+  if (!tauri) return;
+  // Achicar la ventana (si el gestor de ventanas lo permite) y volver al tamaño anterior al salir
+  try {
+    const w = tauri.win;
+    if (open) {
+      if (await w.isMaximized()) await w.unmaximize();
+      const scale = await w.scaleFactor();
+      const size = await w.innerSize();
+      savedSize = { width: size.width / scale, height: size.height / scale };
+      await w.setMinSize(new tauri.LogicalSize(360, 420));
+      await w.setSize(new tauri.LogicalSize(440, 700));
+    } else {
+      if (pinned) { pinned = false; $("#mini-pin").classList.remove("on"); await w.setAlwaysOnTop(false); }
+      if (savedSize) await w.setSize(new tauri.LogicalSize(savedSize.width, savedSize.height));
+      await w.setMinSize(new tauri.LogicalSize(760, 520));
+    }
+  } catch (e) { console.warn(e); }
+  setTimeout(placeYouTube, 300);
+}
+
+function updateMini() {
+  const t = current();
+  $("#mini-title").textContent = t ? t.title : "Nada sonando";
+  $("#mini-artist").textContent = t ? t.artist : "Elegí una canción";
+  const setArt = (u) => {
+    $("#mini-art").style.backgroundImage = u ? `url("${u}")` : "none";
+    const bg = settings.lyBg === "wallpaper" && settings.wallpaper ? settings.wallpaper : u;
+    $("#mini-bg").style.backgroundImage = bg ? `url("${bg}")` : "none";
+  };
+  setArt(t?.coverUrl);
+  if (t) {
+    if (t.yt) hiResCover(t).then((u) => current()?.id === t.id && setArt(u));
+    else if (!t.coverUrl) loadCover(t).then((u) => u && current()?.id === t.id && setArt(u));
+  }
+  updateEqState();
+  miniLyrics = null;
+  if (t && miniTab === "lyrics") loadMiniLyrics(t);
+}
+
+function updateEqState() {
+  const t = current();
+  const canEq = !t || (t.local && !t.yt);
+  $("#mini-eq").classList.toggle("disabled", !canEq);
+  $("#eq-note").textContent = canEq ? (eq.enabled ? "" : "Activalo para escuchar los cambios") : "El ecualizador funciona con tu música local (YouTube y Jamendo no lo permiten).";
+}
+
+async function loadMiniLyrics(t) {
+  const box = $("#mini-ly");
+  box.innerHTML = `<div class="msg">Buscando la letra…</div>`;
+  const found = await findLyrics(t, { getJson, readLocal: tauri ? (path) => tauri.invoke("read_lyrics", { path }) : null }).catch(() => null);
+  if (current()?.id !== t.id) return;
+  miniLyrics = found;
+  if (!found?.lines.length) box.innerHTML = `<div class="msg">No encontré la letra de esta canción.</div>`;
+  else if (!found.synced) box.innerHTML = found.lines.slice(0, 8).map((l) => `<div>${escapeHtml(l.text)}</div>`).join("");
+  else miniLyrics.last = -2;
+}
+
+function miniLoop() {
+  if (!miniOpen) return;
+  const d = audio.duration || 0;
+  if (!miniSeeking && d) {
+    $("#mini-seek").value = (audio.currentTime / d) * 1000;
+    $("#mini-cur").textContent = fmt(audio.currentTime);
+    $("#mini-dur").textContent = fmt(d);
+  }
+  if (miniTab === "lyrics" && miniLyrics?.synced) {
+    const i = lineAt(miniLyrics.lines, audio.currentTime);
+    if (i !== miniLyrics.last) {
+      miniLyrics.last = i;
+      const rows = [];
+      for (let k = i - 2; k <= i + 2; k++) {
+        const l = miniLyrics.lines[k];
+        rows.push(`<div class="${k === i ? "active" : ""}">${l ? escapeHtml(l.text) || "♪" : "&nbsp;"}</div>`);
+      }
+      $("#mini-ly").innerHTML = rows.join("");
+    }
+  }
+  miniRaf = requestAnimationFrame(miniLoop);
+}
+let miniSeeking = false;
+
+function renderEq() {
+  $("#eq-bands").innerHTML = BANDS.map((f, i) => `
+    <div class="eq-band">
+      <span class="eq-db" id="eq-db-${i}">${fmtDb(eq.gains[i])}</span>
+      <div class="eq-slot"><input type="range" min="-12" max="12" step="1" value="${eq.gains[i]}" data-band="${i}" /></div>
+      <span>${BAND_LABELS[i]}</span>
+    </div>`).join("");
+  $$("#eq-bands input").forEach(setFill);
+  $("#eq-presets").innerHTML = PRESETS.map((p) => `<button class="eq-preset ${p.id === settings.eqPreset ? "active" : ""}" data-p="${p.id}">${p.name}</button>`).join("");
+  $("#eq-on").checked = eq.enabled;
+}
+const fmtDb = (v) => (v > 0 ? "+" : "") + v;
+
+function setEqEnabled(on) {
+  eq.setEnabled(on);
+  settings.eqOn = on;
+  store.set("settings", settings);
+  if (on && audio.isLocal) audio.enableEq(eq);
+  updateEqState();
+}
+
+function bindMini() {
+  $("#btn-mini").onclick = () => toggleMini();
+  $("#player .now").addEventListener("dblclick", (e) => { if (!e.target.closest("button")) toggleMini(); });
+  $("#mini-close").onclick = () => toggleMini(false);
+  $("#mini-play").onclick = togglePlay;
+  $("#mini-next").onclick = () => next();
+  $("#mini-prev").onclick = prev;
+  $("#mini-pin").onclick = async () => {
+    pinned = !pinned;
+    $("#mini-pin").classList.toggle("on", pinned);
+    if (tauri) await tauri.win.setAlwaysOnTop(pinned).catch(() => {});
+  };
+  const seek = $("#mini-seek");
+  seek.addEventListener("input", () => (miniSeeking = true));
+  seek.addEventListener("change", () => { if (audio.duration) audio.currentTime = (seek.value / 1000) * audio.duration; miniSeeking = false; });
+  $$(".mini-tab").forEach((b) => (b.onclick = () => {
+    miniTab = b.dataset.tab;
+    $$(".mini-tab").forEach((x) => x.classList.toggle("active", x === b));
+    $("#mini-eq").classList.toggle("hidden", miniTab !== "eq");
+    $("#mini-lyrics").classList.toggle("hidden", miniTab !== "lyrics");
+    if (miniTab === "lyrics" && current()) loadMiniLyrics(current());
+  }));
+  $("#eq-on").onchange = (e) => setEqEnabled(e.target.checked);
+  $("#eq-bands").addEventListener("input", (e) => {
+    const i = +e.target.dataset.band;
+    if (Number.isNaN(i)) return;
+    const v = +e.target.value;
+    eq.setGain(i, v);
+    setFill(e.target);
+    $("#eq-db-" + i).textContent = fmtDb(v);
+    settings.eqGains = [...eq.gains];
+    settings.eqPreset = "custom";
+    $$(".eq-preset").forEach((b) => b.classList.remove("active"));
+    if (!eq.enabled) { setEqEnabled(true); $("#eq-on").checked = true; }
+    store.set("settings", settings);
+  });
+  $("#eq-presets").onclick = (e) => {
+    const b = e.target.closest(".eq-preset");
+    if (!b) return;
+    const p = PRESETS.find((x) => x.id === b.dataset.p);
+    eq.setAll(p.gains);
+    settings.eqGains = [...p.gains];
+    settings.eqPreset = p.id;
+    if (!eq.enabled && p.id !== "flat") setEqEnabled(true);
+    renderEq();
+    store.set("settings", settings);
+  };
+  renderEq();
 }
 
 let toastTimer;
@@ -941,6 +1120,9 @@ buildYtChips();
 applySettings();
 bind();
 bindLyrics();
+bindMini();
+setWavePlayingSource(() => !audio.paused);
+["#seek", "#ly-seek", "#mini-seek"].forEach((s) => new WaveSeek($(s)));
 updateWeather();
 updateModes();
 renderLibrary();
