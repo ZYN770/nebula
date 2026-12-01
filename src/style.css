@@ -419,3 +419,49 @@ body.yt-on .brand { width: 212px; }
   body.yt-on #app { grid-template-columns: 64px 1fr; }
   body.yt-on #yt-slot { display: none; }
 }
+
+/* ---------- Letras: estilo "Centrado" (panel de vidrio sobre la carátula nítida) ---------- */
+:root { --ly-blur: 4px; --ly-dim: 0.25; }
+:root[data-lyrics="centered"] #lyrics-view { background: #000; backdrop-filter: none; -webkit-backdrop-filter: none; }
+:root[data-lyrics="centered"] .ly-bg {
+  inset: calc(var(--ly-blur) * -2); opacity: 1;
+  filter: blur(var(--ly-blur)) brightness(calc(1 - var(--ly-dim))) saturate(115%);
+  background-position: center;
+}
+:root[data-lyrics="centered"] .ly-top { position: absolute; top: 0; left: 0; right: 0; z-index: 2; }
+:root[data-lyrics="centered"] .ly-body {
+  display: flex; flex-direction: column; gap: 0;
+  margin: 6vh 7vw; padding: 0; border-radius: 14px; overflow: hidden;
+  background: rgba(18, 18, 22, 0.55);
+  backdrop-filter: blur(30px) saturate(140%); -webkit-backdrop-filter: blur(30px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.45);
+}
+:root[data-lyrics="centered"] .ly-scroll { flex: 1; }
+:root[data-lyrics="centered"] .ly-lines { text-align: center; padding: 0 6%; }
+:root[data-lyrics="centered"] .ly-line {
+  font-size: clamp(18px, 2.3vw, 32px); font-weight: 700; transform-origin: center; padding: 9px 0;
+}
+:root[data-lyrics="centered"] .ly-line.active { transform: scale(1.06); }
+:root[data-lyrics="centered"] .ly-msg { padding-top: 22vh; }
+:root[data-lyrics="centered"] .ly-side {
+  order: 2; display: grid; width: 100%; max-width: 620px; margin: 0 auto; padding: 14px 20px 18px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: 1fr auto auto auto 1fr;
+  grid-template-areas: "cover . ." "cover title ctrl" "cover artist ctrl" "cover prog prog" "cover . .";
+  column-gap: 14px; row-gap: 2px; align-items: center;
+}
+:root[data-lyrics="centered"] .ly-cover {
+  grid-area: cover; width: 54px; height: 54px; aspect-ratio: auto; margin: 0; border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+/* Con YouTube la "carátula" es el video: mínimo 200×200 */
+:root[data-lyrics="centered"] body.yt-on .ly-cover { width: 200px; height: 200px; }
+:root[data-lyrics="centered"] .ly-title { grid-area: title; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root[data-lyrics="centered"] .ly-artist { grid-area: artist; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root[data-lyrics="centered"] .ly-progress { grid-area: prog; margin-top: 4px; }
+:root[data-lyrics="centered"] .ly-side .controls { grid-area: ctrl; gap: 6px; }
+:root[data-lyrics="centered"] .ly-side .icon.play { width: 36px; height: 36px; }
+@media (max-width: 860px) {
+  :root[data-lyrics="centered"] .ly-body { margin: 52px 12px 12px; }
+}

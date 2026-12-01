@@ -40,6 +40,7 @@ const DEFAULTS = {
   wallpaper: "", wallOpacity: 0.6, wallBlur: 0, coverBg: false,
   jamendoId: "", compact: false, crossfade: true,
   glass: "normal", city: "", ytKey: "",
+  lyricsStyle: "centered", lyBlur: 4, lyDim: 0.25,
 };
 const ACCENTS = ["#8b7cff", "#ff6b9a", "#ff9f43", "#ffd166", "#3ff5c8", "#4cc9f0", "#5aa8ff", "#a0e75a", "#ffffff"];
 let settings = { ...DEFAULTS, ...store.get("settings", {}) };
@@ -60,6 +61,9 @@ function applySettings() {
   root.style.setProperty("--wall-blur", s.wallBlur + "px");
   root.dataset.theme = themeById(s.theme)?.mode || s.theme;
   root.dataset.glass = s.glass;
+  root.dataset.lyrics = s.lyricsStyle;
+  root.style.setProperty("--ly-blur", s.lyBlur + "px");
+  root.style.setProperty("--ly-dim", s.lyDim);
   root.dataset.compact = s.compact;
   const auto = s.fx === "auto";
   fx.set({ type: auto ? autoState.fx : s.fx, intensity: +s.fxIntensity, speed: +s.fxSpeed, accent: s.accent });
@@ -201,6 +205,11 @@ function buildSettingsUI() {
     applySettings();
   });
   makeDropdown($("#dd-glass"), GLASS_STYLES, () => settings.glass, (id) => { settings.glass = id; applySettings(); });
+  makeDropdown($("#dd-lyrics"), [{ id: "centered", name: "Centrado" }, { id: "classic", name: "Clásico" }], () => settings.lyricsStyle, (id) => {
+    settings.lyricsStyle = id;
+    applySettings();
+    placeYouTube();
+  });
   $("#swatches").innerHTML = ACCENTS.map((c) => `<button class="swatch" data-c="${c}" style="background:${c}"></button>`).join("");
   $("#swatches").onclick = (e) => {
     const b = e.target.closest(".swatch");
@@ -321,7 +330,7 @@ let genre = "";
 
 async function jamendo(params) {
   if (!settings.jamendoId) throw new Error("no-id");
-  const q = new URLSearchParams({ client_id: settings.jamendoId, format: "json", limit: "60", audioformat: "mp32", imagesize: "300", ...params });
+  const q = new URLSearchParams({ client_id: settings.jamendoId, format: "json", limit: "60", audioformat: "mp32", imagesize: "600", ...params });
   const data = await getJson("https://api.jamendo.com/v3.0/tracks/?" + q);
   if (data.headers?.status !== "success") throw new Error(data.headers?.error_message || "Error de Jamendo");
   return (data.results || []).filter((r) => r.audio).map((r) => ({
@@ -797,12 +806,28 @@ function closeLyrics() {
   cancelAnimationFrame(lyRaf);
 }
 
+/** Carátula en la mejor calidad disponible (YouTube: 1280×720 si existe). */
+const hiResCache = new Map();
+function hiResCover(t) {
+  if (!t?.yt) return Promise.resolve(t?.coverUrl || null);
+  if (hiResCache.has(t.yt)) return Promise.resolve(hiResCache.get(t.yt));
+  return new Promise((resolve) => {
+    const url = `https://i.ytimg.com/vi/${t.yt}/maxresdefault.jpg`;
+    const img = new Image();
+    // Si no existe, YouTube devuelve una imagen gris de 120×90
+    img.onload = () => { const ok = img.naturalWidth > 200 ? url : t.coverUrl; hiResCache.set(t.yt, ok); resolve(ok); };
+    img.onerror = () => { hiResCache.set(t.yt, t.coverUrl); resolve(t.coverUrl); };
+    img.src = url;
+  });
+}
+
 async function loadLyricsFor(t) {
   $("#ly-title").textContent = t ? t.title : "Nada sonando";
   $("#ly-artist").textContent = t ? t.artist : "Poné una canción para ver la letra";
   const cover = t?.coverUrl ? `url("${t.coverUrl}")` : "none";
   $("#ly-cover").style.backgroundImage = cover;
   $("#ly-bg").style.backgroundImage = cover;
+  if (t?.yt) hiResCover(t).then((u) => u && current()?.id === t.id && ($("#ly-cover").style.backgroundImage = $("#ly-bg").style.backgroundImage = `url("${u}")`));
   $("#ly-source").textContent = "";
   lyrics = null;
   lyActive = -2;
