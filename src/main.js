@@ -205,7 +205,7 @@ function buildSettingsUI() {
     applySettings();
   });
   makeDropdown($("#dd-glass"), GLASS_STYLES, () => settings.glass, (id) => { settings.glass = id; applySettings(); });
-  makeDropdown($("#dd-lyrics"), [{ id: "centered", name: "Centrado" }, { id: "classic", name: "Clásico" }], () => settings.lyricsStyle, (id) => {
+  makeDropdown($("#dd-lyrics"), [{ id: "centered", name: "Centrado" }, { id: "transparent", name: "Transparente" }, { id: "classic", name: "Clásico" }], () => settings.lyricsStyle, (id) => {
     settings.lyricsStyle = id;
     applySettings();
     placeYouTube();
