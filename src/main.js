@@ -398,6 +398,27 @@ function buildGenres() {
 }
 
 // ---------- YouTube ----------
+/** Acomoda el video sobre su lugar en el diseño: la carátula de las letras o el hueco de la barra lateral. */
+function placeYouTube() {
+  const box = $("#yt-box");
+  if (box.classList.contains("hidden")) return;
+  requestAnimationFrame(() => {
+    const slot = lyricsOpen ? $("#ly-cover") : $("#yt-slot");
+    const r = slot.getBoundingClientRect();
+    if (r.width >= 200 && r.height >= 200) {
+      box.classList.add("docked");
+      Object.assign(box.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+    } else {
+      // No hay lugar de 200×200 (ventana angosta): queda flotando en la esquina
+      box.classList.remove("docked");
+      Object.assign(box.style, { left: "", top: "", width: "", height: "" });
+    }
+  });
+}
+addEventListener("resize", placeYouTube);
+new ResizeObserver(placeYouTube).observe($("#yt-slot"));
+new ResizeObserver(placeYouTube).observe($("#ly-cover"));
+
 const YT_CHIPS = ["Éxitos 2026", "Reggaetón", "Pop latino", "Lo-fi", "Rock en español", "Salsa", "Electrónica", "Vallenato", "Rap"];
 let ytTracks = store.get("ytLast", []);
 let ytToken = 0;
@@ -532,7 +553,11 @@ function showView(v) {
 // ---------- Reproductor ----------
 const audio = new PlayerEngine({
   ytMount: $("#yt-mount"),
-  onModeChange: (isYt) => $("#yt-box").classList.toggle("hidden", !isYt),
+  onModeChange: (isYt) => {
+    $("#yt-box").classList.toggle("hidden", !isYt);
+    document.body.classList.toggle("yt-on", isYt);
+    placeYouTube();
+  },
 });
 audio.volume = store.get("volume", 0.8);
 const current = () => queue[qi];
@@ -755,6 +780,8 @@ function openLyrics() {
   lyricsOpen = true;
   document.body.classList.add("lyrics-open");
   $("#lyrics-view").classList.remove("hidden");
+  placeYouTube();
+  setTimeout(placeYouTube, 400); // después de la animación y la pantalla completa
   setFullscreen(true);
   loadLyricsFor(current());
   cancelAnimationFrame(lyRaf);
@@ -764,6 +791,8 @@ function closeLyrics() {
   lyricsOpen = false;
   document.body.classList.remove("lyrics-open");
   $("#lyrics-view").classList.add("hidden");
+  placeYouTube();
+  setTimeout(placeYouTube, 400);
   setFullscreen(false);
   cancelAnimationFrame(lyRaf);
 }
@@ -791,7 +820,8 @@ async function loadLyricsFor(t) {
   if (current()?.id !== id) return; // cambió de canción mientras buscaba
   if (!t.coverUrl) loadCover(t).then((u) => u && current()?.id === id && ($("#ly-cover").style.backgroundImage = $("#ly-bg").style.backgroundImage = `url("${u}")`));
   if (!found || !found.lines.length) {
-    box.innerHTML = `<div class="ly-msg">No encontré la letra de esta canción.<br><span style="font-size:15px">Tip: poné un archivo <b>.lrc</b> con el mismo nombre al lado de la canción.</span></div>`;
+    const tip = t.local ? `<br><span style="font-size:15px">Tip: poné un archivo <b>.lrc</b> con el mismo nombre al lado de la canción.</span>` : "";
+    box.innerHTML = `<div class="ly-msg">No encontré la letra de esta canción.${tip}</div>`;
     return;
   }
   lyrics = found;
@@ -831,7 +861,7 @@ function lyricsLoop() {
 let lySeeking = false;
 
 function bindLyrics() {
-  $("#yt-size").onclick = () => $("#yt-box").classList.toggle("big");
+
   $("#btn-lyrics").onclick = openLyrics;
   $("#np-cover").onclick = openLyrics;
   $("#np-cover").style.cursor = "pointer";

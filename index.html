@@ -36,6 +36,7 @@
           <button class="nav" data-view="queue"><svg viewBox="0 0 24 24"><path d="M3 6h13v2H3zm0 5h13v2H3zm0 5h8v2H3zm15-5 5 3.5-5 3.5z"/></svg><span>Cola</span></button>
         </nav>
         <div class="spacer"></div>
+        <div id="yt-slot" aria-hidden="true"></div>
         <button class="nav" data-view="settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" transform="translate(-1 0)"/></svg><span>Personalizar</span></button>
       </aside>
 
@@ -192,14 +193,9 @@
       </footer>
     </div>
 
-    <!-- Mini reproductor de YouTube (el video tiene que verse, así lo piden las reglas de YouTube) -->
-    <div id="yt-box" class="hidden">
-      <div class="yt-head">
-        <span class="yt-label">▶ YouTube</span>
-        <button class="icon" id="yt-size" title="Agrandar / achicar"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
-      </div>
-      <div class="yt-frame"><div id="yt-mount"></div></div>
-    </div>
+    <!-- Reproductor oficial de YouTube. Se acomoda sobre un "hueco" del diseño (barra lateral o
+         carátula de las letras). Tiene que verse y medir al menos 200×200: así lo piden las reglas de YouTube. -->
+    <div id="yt-box" class="hidden"><div id="yt-mount"></div></div>
 
     <!-- Letras en pantalla completa -->
     <div id="lyrics-view" class="hidden">
