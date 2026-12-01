@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nebula</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <!-- Capas de fondo: tinte + fondo de pantalla + efecto animado -->
+    <div id="bg-tint"></div>
+    <div id="bg-wallpaper"></div>
+    <canvas id="fx"></canvas>
+
+    <div id="app">
+      <header id="titlebar" data-tauri-drag-region>
+        <div class="brand" data-tauri-drag-region><span class="logo"></span>Nebula</div>
+        <div class="search">
+          <svg viewBox="0 0 24 24"><path d="M10.5 3a7.5 7.5 0 0 1 5.9 12.1l4.3 4.3-1.4 1.4-4.3-4.3A7.5 7.5 0 1 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z"/></svg>
+          <input id="search" type="search" placeholder="Buscar canciones, artistas, álbumes…" autocomplete="off" />
+        </div>
+        <div class="win-controls">
+          <button data-win="minimize" title="Minimizar"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+          <button data-win="maximize" title="Maximizar"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1.5"/></svg></button>
+          <button data-win="close" class="close" title="Cerrar"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>
+        </div>
+      </header>
+
+      <aside id="sidebar" class="glass">
+        <nav>
+          <button class="nav active" data-view="library"><svg viewBox="0 0 24 24"><path d="M4 4h2v16H4zM9 4h2v16H9zm5.3.6 1.9-.7 5.5 15.1-1.9.7z"/></svg><span>Biblioteca</span></button>
+          <button class="nav" data-view="explore"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm3.5 6.5-5 2-2 5 5-2 2-5Z"/></svg><span>Explorar</span></button>
+          <button class="nav" data-view="liked"><svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.5-9.3C1 8 3.4 4.5 7 4.5c2 0 3.6 1.1 5 2.8 1.4-1.7 3-2.8 5-2.8 3.6 0 6 3.5 4.5 7.2C19.5 16.4 12 21 12 21Z"/></svg><span>Favoritas</span></button>
+          <button class="nav" data-view="queue"><svg viewBox="0 0 24 24"><path d="M3 6h13v2H3zm0 5h13v2H3zm0 5h8v2H3zm15-5 5 3.5-5 3.5z"/></svg><span>Cola</span></button>
+        </nav>
+        <div class="spacer"></div>
+        <button class="nav" data-view="settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" transform="translate(-1 0)"/></svg><span>Personalizar</span></button>
+      </aside>
+
+      <main id="main" class="glass">
+        <section id="view-library" class="view active">
+          <div class="view-head">
+            <div>
+              <h1>Tu biblioteca</h1>
+              <p class="muted" id="lib-info">Agregá una carpeta con tu música.</p>
+            </div>
+            <div class="actions">
+              <button class="btn" id="add-folder">+ Agregar carpeta</button>
+              <button class="btn primary" id="play-all">▶ Reproducir</button>
+            </div>
+          </div>
+          <div id="folders" class="chips"></div>
+          <div class="list" id="lib-list"></div>
+        </section>
+
+        <section id="view-explore" class="view">
+          <div class="view-head">
+            <div>
+              <h1>Explorar</h1>
+              <p class="muted">Música libre y legal de Jamendo, sin anuncios.</p>
+            </div>
+          </div>
+          <div class="chips" id="genres"></div>
+          <div id="explore-msg" class="empty hidden"></div>
+          <div class="list" id="explore-list"></div>
+        </section>
+
+        <section id="view-liked" class="view">
+          <div class="view-head">
+            <div><h1>Favoritas</h1><p class="muted">Las canciones que marcaste con ♥.</p></div>
+            <div class="actions"><button class="btn primary" id="play-liked">▶ Reproducir</button></div>
+          </div>
+          <div class="list" id="liked-list"></div>
+        </section>
+
+        <section id="view-queue" class="view">
+          <div class="view-head">
+            <div><h1>Cola de reproducción</h1><p class="muted">Lo que suena ahora y lo que viene.</p></div>
+            <div class="actions"><button class="btn" id="clear-queue">Vaciar</button></div>
+          </div>
+          <div class="list" id="queue-list"></div>
+        </section>
+
+        <section id="view-settings" class="view">
+          <div class="view-head"><div><h1>Personalizar</h1><p class="muted">Dejalo a tu gusto. Todo se guarda solo.</p></div></div>
+          <div class="settings">
+            <div class="card">
+              <h3>Ambiente</h3>
+              <div class="fx-grid" id="fx-grid"></div>
+              <label class="row">Intensidad <input type="range" id="s-fxIntensity" min="0.2" max="2" step="0.1" /></label>
+              <label class="row">Velocidad <input type="range" id="s-fxSpeed" min="0.2" max="2.5" step="0.1" /></label>
+            </div>
+            <div class="card">
+              <h3>Vidrio</h3>
+              <label class="row">Transparencia de la ventana <input type="range" id="s-bgOpacity" min="0" max="1" step="0.02" /></label>
+              <label class="row">Opacidad de paneles <input type="range" id="s-panelOpacity" min="0" max="0.9" step="0.02" /></label>
+              <label class="row">Desenfoque (blur) <input type="range" id="s-blur" min="0" max="60" step="1" /></label>
+              <label class="row">Bordes redondeados <input type="range" id="s-radius" min="0" max="28" step="1" /></label>
+              <p class="hint">Con transparencia baja ves tu escritorio detrás. En KDE podés activar el blur real del escritorio (ver README).</p>
+            </div>
+            <div class="card">
+              <h3>Color</h3>
+              <div class="swatches" id="swatches"></div>
+              <label class="row">Color propio <input type="color" id="s-accent" /></label>
+              <label class="row">Tono del fondo <input type="color" id="s-tint" /></label>
+              <label class="row">Tema
+                <select id="s-theme"><option value="dark">Oscuro</option><option value="light">Claro</option></select>
+              </label>
+            </div>
+            <div class="card">
+              <h3>Fondo de pantalla</h3>
+              <div class="actions">
+                <button class="btn" id="pick-wallpaper">Elegir imagen…</button>
+                <button class="btn" id="clear-wallpaper">Quitar</button>
+              </div>
+              <label class="row">Opacidad de la imagen <input type="range" id="s-wallOpacity" min="0" max="1" step="0.02" /></label>
+              <label class="row">Desenfoque de la imagen <input type="range" id="s-wallBlur" min="0" max="40" step="1" /></label>
+              <label class="row check"><input type="checkbox" id="s-coverBg" /> Usar la carátula de la canción como fondo</label>
+            </div>
+            <div class="card">
+              <h3>Jamendo (música libre)</h3>
+              <label class="row col">Client ID
+                <input type="text" id="s-jamendoId" placeholder="pegá acá tu client_id de devportal.jamendo.com" />
+              </label>
+              <p class="hint">Gratis en devportal.jamendo.com → My Account → Create a new app.</p>
+            </div>
+            <div class="card">
+              <h3>Otros</h3>
+              <label class="row check"><input type="checkbox" id="s-compact" /> Modo compacto</label>
+              <label class="row check"><input type="checkbox" id="s-crossfade" /> Fundido suave al pausar</label>
+              <div class="actions"><button class="btn" id="reset-settings">Restablecer todo</button></div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer id="player" class="glass">
+        <div class="now">
+          <div class="cover" id="np-cover"></div>
+          <div class="meta">
+            <div class="title" id="np-title">Nada sonando</div>
+            <div class="artist muted" id="np-artist">Elegí una canción</div>
+          </div>
+          <button class="icon like" id="np-like" title="Favorita"><svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.5-9.3C1 8 3.4 4.5 7 4.5c2 0 3.6 1.1 5 2.8 1.4-1.7 3-2.8 5-2.8 3.6 0 6 3.5 4.5 7.2C19.5 16.4 12 21 12 21Z"/></svg></button>
+        </div>
+        <div class="center">
+          <div class="controls">
+            <button class="icon" id="btn-shuffle" title="Aleatorio"><svg viewBox="0 0 24 24"><path d="M16 3h5v5l-1.8-1.8-4.4 4.4-1.4-1.4 4.4-4.4zM3 5.4 4.4 4 20 19.6 18.6 21zM14.4 15.8l1.4-1.4 3.4 3.4L21 16v5h-5l1.8-1.8z"/></svg></button>
+            <button class="icon" id="btn-prev" title="Anterior"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zm3.5 7L19 5v14z"/></svg></button>
+            <button class="icon play" id="btn-play" title="Reproducir"><svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg></button>
+            <button class="icon" id="btn-next" title="Siguiente"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM5 5l9.5 7L5 19z"/></svg></button>
+            <button class="icon" id="btn-repeat" title="Repetir"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg><span class="badge" id="repeat-one">1</span></button>
+          </div>
+          <div class="progress">
+            <span id="t-cur">0:00</span>
+            <input type="range" id="seek" min="0" max="1000" value="0" />
+            <span id="t-dur">0:00</span>
+          </div>
+        </div>
+        <div class="right">
+          <button class="icon" id="btn-queue" title="Cola"><svg viewBox="0 0 24 24"><path d="M3 6h13v2H3zm0 5h13v2H3zm0 5h8v2H3zm15-5 5 3.5-5 3.5z"/></svg></button>
+          <button class="icon" id="btn-mute" title="Silenciar"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4Z"/></svg></button>
+          <input type="range" id="volume" min="0" max="1" step="0.01" />
+        </div>
+      </footer>
+    </div>
+
+    <div id="toast"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

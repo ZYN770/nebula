@@ -1,0 +1,118 @@
+use base64::{engine::general_purpose::STANDARD, Engine};
+use lofty::prelude::*;
+use serde::Serialize;
+use std::path::Path;
+use walkdir::WalkDir;
+
+const AUDIO_EXT: &[&str] = &["mp3", "flac", "ogg", "opus", "m4a", "aac", "wav", "wma"];
+const COVER_NAMES: &[&str] = &["cover", "folder", "front", "album", "artwork"];
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Track {
+    path: String,
+    title: String,
+    artist: String,
+    album: String,
+    duration: f64,
+}
+
+fn is_audio(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| AUDIO_EXT.contains(&e.to_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+fn read_track(path: &Path) -> Track {
+    let fallback_title = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let mut track = Track {
+        path: path.to_string_lossy().to_string(),
+        title: fallback_title,
+        artist: "Desconocido".into(),
+        album: String::new(),
+        duration: 0.0,
+    };
+    if let Ok(file) = lofty::read_from_path(path) {
+        track.duration = file.properties().duration().as_secs_f64();
+        if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
+            if let Some(t) = tag.title().filter(|t| !t.trim().is_empty()) {
+                track.title = t.to_string();
+            }
+            if let Some(a) = tag.artist().filter(|a| !a.trim().is_empty()) {
+                track.artist = a.to_string();
+            }
+            if let Some(a) = tag.album() {
+                track.album = a.to_string();
+            }
+        }
+    }
+    track
+}
+
+/// Recorre una carpeta y devuelve las canciones que encuentra.
+#[tauri::command]
+async fn scan_folder(path: String) -> Result<Vec<Track>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut tracks: Vec<Track> = WalkDir::new(&path)
+            .follow_links(true)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_file() && is_audio(e.path()))
+            .map(|e| read_track(e.path()))
+            .collect();
+        tracks.sort_by(|a, b| {
+            (a.artist.to_lowercase(), a.album.to_lowercase(), a.title.to_lowercase())
+                .cmp(&(b.artist.to_lowercase(), b.album.to_lowercase(), b.title.to_lowercase()))
+        });
+        tracks
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+fn data_url(mime: &str, bytes: &[u8]) -> String {
+    format!("data:{};base64,{}", mime, STANDARD.encode(bytes))
+}
+
+/// Devuelve la carátula de una canción (la incrustada o cover.jpg de la carpeta).
+#[tauri::command]
+async fn get_cover(path: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = Path::new(&path);
+        if let Ok(file) = lofty::read_from_path(p) {
+            for tag in file.tags() {
+                if let Some(pic) = tag.pictures().first() {
+                    let mime = pic.mime_type().map(|m| m.as_str().to_string());
+                    return Some(data_url(mime.as_deref().unwrap_or("image/jpeg"), pic.data()));
+                }
+            }
+        }
+        let dir = p.parent()?;
+        for entry in std::fs::read_dir(dir).ok()?.flatten() {
+            let ep = entry.path();
+            let stem = ep.file_stem()?.to_string_lossy().to_lowercase();
+            let ext = ep.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if COVER_NAMES.contains(&stem.as_str()) && ["jpg", "jpeg", "png", "webp"].contains(&ext.as_str()) {
+                let mime = if ext == "png" { "image/png" } else if ext == "webp" { "image/webp" } else { "image/jpeg" };
+                return std::fs::read(&ep).ok().map(|b| data_url(mime, &b));
+            }
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![scan_folder, get_cover])
+        .run(tauri::generate_context!())
+        .expect("error al iniciar Nebula");
+}

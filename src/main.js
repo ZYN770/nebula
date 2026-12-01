@@ -1,0 +1,522 @@
+import { Effects, EFFECTS } from "./effects.js";
+
+// ---------- Tauri (con respaldo para probar en el navegador) ----------
+const isTauri = "__TAURI_INTERNALS__" in window;
+let tauri = null;
+if (isTauri) {
+  const [core, win, dialog] = await Promise.all([
+    import("@tauri-apps/api/core"),
+    import("@tauri-apps/api/window"),
+    import("@tauri-apps/plugin-dialog"),
+  ]);
+  tauri = { invoke: core.invoke, fileSrc: core.convertFileSrc, win: win.getCurrentWindow(), open: dialog.open };
+}
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem("nebula." + k)) ?? d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem("nebula." + k, JSON.stringify(v)); } catch {} },
+};
+
+// ---------- Ajustes ----------
+const DEFAULTS = {
+  fx: "stars", fxIntensity: 1, fxSpeed: 1,
+  bgOpacity: 0.55, panelOpacity: 0.06, blur: 24, radius: 16,
+  accent: "#8b7cff", tint: "#0b0a1a", theme: "dark",
+  wallpaper: "", wallOpacity: 0.6, wallBlur: 0, coverBg: false,
+  jamendoId: "", compact: false, crossfade: true,
+};
+const ACCENTS = ["#8b7cff", "#ff6b9a", "#ff9f43", "#ffd166", "#3ff5c8", "#4cc9f0", "#5aa8ff", "#a0e75a", "#ffffff"];
+let settings = { ...DEFAULTS, ...store.get("settings", {}) };
+
+const fx = new Effects($("#fx"));
+const root = document.documentElement;
+
+function applySettings() {
+  const s = settings;
+  root.style.setProperty("--accent", s.accent);
+  root.style.setProperty("--tint", s.tint);
+  root.style.setProperty("--bg-opacity", s.bgOpacity);
+  root.style.setProperty("--panel-opacity", s.panelOpacity);
+  root.style.setProperty("--blur", s.blur + "px");
+  root.style.setProperty("--radius", s.radius + "px");
+  root.style.setProperty("--wall-opacity", s.wallOpacity);
+  root.style.setProperty("--wall-blur", s.wallBlur + "px");
+  root.dataset.theme = s.theme;
+  root.dataset.compact = s.compact;
+  fx.set({ type: s.fx, intensity: +s.fxIntensity, speed: +s.fxSpeed, accent: s.accent });
+  updateWallpaper();
+  $$(".fx-opt").forEach((b) => b.classList.toggle("active", b.dataset.fx === s.fx));
+  $$(".swatch").forEach((b) => b.classList.toggle("active", b.dataset.c === s.accent));
+  store.set("settings", s);
+}
+
+function updateWallpaper() {
+  const cover = settings.coverBg && current()?.coverUrl;
+  const src = cover || settings.wallpaper;
+  $("#bg-wallpaper").style.backgroundImage = src ? `url("${src}")` : "none";
+}
+
+function setFill(el) {
+  const min = +el.min || 0, max = +el.max || 100;
+  el.style.setProperty("--fill", ((el.value - min) / (max - min)) * 100 + "%");
+}
+
+function buildSettingsUI() {
+  $("#fx-grid").innerHTML = EFFECTS.map((e) => `<button class="fx-opt" data-fx="${e.id}"><span>${e.icon}</span>${e.name}</button>`).join("");
+  $("#fx-grid").onclick = (e) => {
+    const b = e.target.closest(".fx-opt");
+    if (b) { settings.fx = b.dataset.fx; applySettings(); }
+  };
+  $("#swatches").innerHTML = ACCENTS.map((c) => `<button class="swatch" data-c="${c}" style="background:${c}"></button>`).join("");
+  $("#swatches").onclick = (e) => {
+    const b = e.target.closest(".swatch");
+    if (b) { settings.accent = b.dataset.c; $("#s-accent").value = b.dataset.c; applySettings(); }
+  };
+  for (const key of Object.keys(DEFAULTS)) {
+    const el = $("#s-" + key);
+    if (!el) continue;
+    if (el.type === "checkbox") el.checked = settings[key];
+    else el.value = settings[key];
+    if (el.type === "range") setFill(el);
+    el.addEventListener("input", () => {
+      settings[key] = el.type === "checkbox" ? el.checked : el.type === "range" ? +el.value : el.value.trim();
+      if (el.type === "range") setFill(el);
+      applySettings();
+      if (key === "jamendoId") exploreLoaded = false;
+    });
+  }
+  $("#pick-wallpaper").onclick = async () => {
+    if (tauri) {
+      const file = await tauri.open({ filters: [{ name: "Imagen", extensions: ["jpg", "jpeg", "png", "webp", "gif", "avif"] }] });
+      if (file) { settings.wallpaper = tauri.fileSrc(file); applySettings(); }
+    } else {
+      pickFiles("image/*", false, (files) => { settings.wallpaper = URL.createObjectURL(files[0]); applySettings(); });
+    }
+  };
+  $("#clear-wallpaper").onclick = () => { settings.wallpaper = ""; applySettings(); };
+  $("#reset-settings").onclick = () => {
+    const id = settings.jamendoId;
+    settings = { ...DEFAULTS, jamendoId: id };
+    buildSettingsUI();
+    applySettings();
+    toast("Ajustes restablecidos");
+  };
+}
+
+// ---------- Biblioteca y estado ----------
+const coverCache = new Map();
+let folders = store.get("folders", []);
+let library = store.get("library", []).map(localTrack);
+const liked = new Map(store.get("liked", []).map((t) => [t.id, t]));
+let queue = [];
+let qi = -1;
+let shuffle = store.get("shuffle", false);
+let repeat = store.get("repeat", "off"); // off | all | one
+
+function localTrack(t) {
+  return {
+    id: t.path, path: t.path, title: t.title, artist: t.artist, album: t.album || "",
+    duration: t.duration || 0, local: true,
+    src: t.src || (tauri ? tauri.fileSrc(t.path) : ""),
+    coverUrl: t.coverUrl || coverCache.get(t.path) || null,
+  };
+}
+
+const plain = (t) => ({ id: t.id, path: t.path, title: t.title, artist: t.artist, album: t.album, duration: t.duration, local: t.local, src: t.local ? undefined : t.src, coverUrl: t.local ? undefined : t.coverUrl });
+const saveLiked = () => store.set("liked", [...liked.values()].map(plain));
+
+async function loadCover(t) {
+  if (t.coverUrl || !t.local || !tauri) return t.coverUrl;
+  if (coverCache.has(t.path)) return (t.coverUrl = coverCache.get(t.path));
+  const url = await tauri.invoke("get_cover", { path: t.path }).catch(() => null);
+  coverCache.set(t.path, url);
+  return (t.coverUrl = url);
+}
+
+async function scanAll() {
+  if (!tauri) return;
+  $("#lib-info").textContent = "Buscando música…";
+  const seen = new Set();
+  const all = [];
+  for (const f of folders) {
+    try {
+      for (const t of await tauri.invoke("scan_folder", { path: f })) {
+        if (!seen.has(t.path)) { seen.add(t.path); all.push(t); }
+      }
+    } catch (e) { toast("No pude leer " + f); }
+  }
+  library = all.map(localTrack);
+  store.set("library", all);
+  renderLibrary();
+}
+
+async function addFolder() {
+  if (tauri) {
+    const dir = await tauri.open({ directory: true, multiple: false, title: "Elegí tu carpeta de música" });
+    if (!dir || folders.includes(dir)) return;
+    folders.push(dir);
+    store.set("folders", folders);
+    await scanAll();
+    toast(`${library.length} canciones en tu biblioteca`);
+  } else {
+    pickFiles("audio/*", true, (files) => {
+      const add = [...files].filter((f) => f.type.startsWith("audio/") || /\.(mp3|flac|ogg|opus|m4a|wav)$/i.test(f.name)).map((f) => ({
+        id: "blob:" + f.webkitRelativePath + f.name, path: f.name, title: f.name.replace(/\.[^.]+$/, ""),
+        artist: f.webkitRelativePath.split("/").slice(-2, -1)[0] || "Desconocido", album: "", duration: 0, local: true, src: URL.createObjectURL(f),
+      }));
+      library = library.concat(add);
+      renderLibrary();
+    });
+  }
+}
+
+function pickFiles(accept, directory, cb) {
+  const input = Object.assign(document.createElement("input"), { type: "file", accept, multiple: true });
+  if (directory) input.webkitdirectory = true;
+  input.onchange = () => input.files.length && cb(input.files);
+  input.click();
+}
+
+// ---------- Jamendo ----------
+const GENRES = [["", "Populares"], ["lofi", "Lo-fi"], ["chillout", "Chill"], ["ambient", "Ambient"], ["electronic", "Electrónica"], ["rock", "Rock"], ["jazz", "Jazz"], ["hiphop", "Hip-hop"], ["pop", "Pop"], ["acoustic", "Acústica"], ["classical", "Clásica"], ["latin", "Latina"]];
+let exploreLoaded = false;
+let exploreTracks = [];
+let genre = "";
+
+async function jamendo(params) {
+  if (!settings.jamendoId) throw new Error("no-id");
+  const q = new URLSearchParams({ client_id: settings.jamendoId, format: "json", limit: "60", audioformat: "mp32", imagesize: "300", ...params });
+  const res = await fetch("https://api.jamendo.com/v3.0/tracks/?" + q);
+  const data = await res.json();
+  if (data.headers?.status !== "success") throw new Error(data.headers?.error_message || "Error de Jamendo");
+  return data.results.map((r) => ({
+    id: "jam:" + r.id, title: r.name, artist: r.artist_name, album: r.album_name || "",
+    duration: r.duration, src: r.audio, coverUrl: r.album_image || r.image, local: false,
+  }));
+}
+
+async function loadExplore(search = "") {
+  const msg = $("#explore-msg");
+  if (!settings.jamendoId) {
+    msg.innerHTML = "Para explorar música libre necesitás un <b>Client ID de Jamendo</b> (gratis).<br>Ponelo en <b>Personalizar → Jamendo</b>.";
+    msg.classList.remove("hidden");
+    $("#explore-list").innerHTML = "";
+    return;
+  }
+  msg.classList.add("hidden");
+  $("#explore-list").innerHTML = `<div class="empty">Cargando…</div>`;
+  try {
+    const params = search ? { search, order: "relevance" } : genre ? { fuzzytags: genre, order: "popularity_month" } : { order: "popularity_week" };
+    exploreTracks = await jamendo(params);
+    exploreLoaded = true;
+    renderList($("#explore-list"), exploreTracks, "No encontré nada con eso.");
+  } catch (e) {
+    $("#explore-list").innerHTML = "";
+    msg.innerHTML = e.message === "no-id" ? "Falta el Client ID." : "No pude conectar con Jamendo: " + escapeHtml(e.message);
+    msg.classList.remove("hidden");
+  }
+}
+
+function buildGenres() {
+  $("#genres").innerHTML = GENRES.map(([g, n]) => `<button class="chip ${g === genre ? "active" : ""}" data-g="${g}">${n}</button>`).join("");
+  $("#genres").onclick = (e) => {
+    const b = e.target.closest(".chip");
+    if (!b) return;
+    genre = b.dataset.g;
+    $("#search").value = "";
+    buildGenres();
+    loadExplore();
+  };
+}
+
+// ---------- Renderizado de listas ----------
+const fmt = (s) => (!s || !isFinite(s) ? "0:00" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`);
+const escapeHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const HEART = `<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.5-9.3C1 8 3.4 4.5 7 4.5c2 0 3.6 1.1 5 2.8 1.4-1.7 3-2.8 5-2.8 3.6 0 6 3.5 4.5 7.2C19.5 16.4 12 21 12 21Z"/></svg>`;
+const EQ = `<span class="eq"><i></i><i></i><i></i></span>`;
+
+const coverObserver = new IntersectionObserver((entries) => {
+  for (const en of entries) {
+    if (!en.isIntersecting) continue;
+    coverObserver.unobserve(en.target);
+    const t = en.target._track;
+    loadCover(t).then((url) => url && (en.target.style.backgroundImage = `url("${url}")`));
+  }
+}, { rootMargin: "200px" });
+
+function filterTracks(tracks) {
+  const q = $("#search").value.trim().toLowerCase();
+  if (!q || activeView === "explore") return tracks;
+  return tracks.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q));
+}
+
+function renderList(container, tracks, emptyHtml) {
+  const list = filterTracks(tracks);
+  container.innerHTML = "";
+  container._tracks = list;
+  if (!list.length) { container.innerHTML = `<div class="empty">${emptyHtml}</div>`; return; }
+  const cur = current();
+  const frag = document.createDocumentFragment();
+  list.forEach((t, i) => {
+    const row = document.createElement("div");
+    const isCur = cur && cur.id === t.id;
+    row.className = "row-track" + (isCur ? " playing" + (audio.paused ? " paused" : "") : "");
+    row.dataset.i = i;
+    row.innerHTML = `
+      <div class="num">${isCur ? EQ : i + 1}</div>
+      <div class="art"></div>
+      <div class="t-main"><div class="t-title">${escapeHtml(t.title)}</div><div class="t-sub">${escapeHtml(t.artist)}</div></div>
+      <div class="t-album">${escapeHtml(t.album)}</div>
+      <button class="heart ${liked.has(t.id) ? "on" : ""}" title="Favorita">${HEART}</button>
+      <div class="dur">${fmt(t.duration)}</div>`;
+    const art = row.querySelector(".art");
+    art._track = t;
+    if (t.coverUrl) art.style.backgroundImage = `url("${t.coverUrl}")`;
+    else if (t.local) coverObserver.observe(art);
+    frag.appendChild(row);
+  });
+  container.appendChild(frag);
+}
+
+function onListClick(e) {
+  const container = e.currentTarget;
+  const row = e.target.closest(".row-track");
+  if (!row) return;
+  const t = container._tracks[+row.dataset.i];
+  if (e.target.closest(".heart")) { toggleLike(t); return; }
+  if (e.type === "dblclick" || matchMedia("(pointer: coarse)").matches) {
+    if (container.id === "queue-list") { qi = queue.indexOf(t); playCurrent(); }
+    else playList(container._tracks, +row.dataset.i);
+  }
+}
+
+function renderLibrary() {
+  const total = library.reduce((a, t) => a + (t.duration || 0), 0);
+  $("#lib-info").textContent = library.length ? `${library.length} canciones · ${Math.round(total / 60)} min` : tauri ? "Agregá una carpeta con tu música." : "Modo navegador: agregá una carpeta para probar.";
+  $("#folders").innerHTML = folders.map((f, i) => `<span class="chip">📁 ${escapeHtml(f.split(/[\\/]/).pop() || f)}<button class="x" data-rm="${i}" title="Quitar">✕</button></span>`).join("");
+  renderList($("#lib-list"), library, "Tu biblioteca está vacía.<br>Tocá <b>+ Agregar carpeta</b> y elegí donde tenés tus canciones.");
+}
+
+const renderLiked = () => renderList($("#liked-list"), [...liked.values()], "Todavía no tenés favoritas. Tocá ♥ en cualquier canción.");
+const renderQueue = () => renderList($("#queue-list"), queue, "La cola está vacía.");
+
+function renderActive() {
+  ({ library: renderLibrary, liked: renderLiked, queue: renderQueue, explore: () => exploreLoaded && renderList($("#explore-list"), exploreTracks, "Nada por acá.") })[activeView]?.();
+}
+
+// ---------- Navegación ----------
+let activeView = "library";
+function showView(v) {
+  activeView = v;
+  $$(".nav").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+  $$(".view").forEach((s) => s.classList.toggle("active", s.id === "view-" + v));
+  $("#search").placeholder = v === "explore" ? "Buscar en Jamendo…" : "Buscar canciones, artistas, álbumes…";
+  if (v === "explore" && !exploreLoaded) loadExplore();
+  renderActive();
+}
+
+// ---------- Reproductor ----------
+const audio = new Audio();
+audio.preload = "auto";
+audio.volume = store.get("volume", 0.8);
+const current = () => queue[qi];
+
+function playList(tracks, index) {
+  queue = [...tracks];
+  qi = index;
+  if (shuffle) {
+    const first = queue.splice(qi, 1)[0];
+    queue.sort(() => Math.random() - 0.5);
+    queue.unshift(first);
+    qi = 0;
+  }
+  playCurrent();
+}
+
+async function playCurrent() {
+  const t = current();
+  if (!t) return;
+  audio.src = t.src;
+  audio.volume = store.get("volume", 0.8);
+  try { await audio.play(); } catch (e) { toast("No se pudo reproducir: " + t.title); }
+  updateNowPlaying();
+  loadCover(t).then(() => { updateNowPlaying(); updateWallpaper(); });
+}
+
+function updateNowPlaying() {
+  const t = current();
+  $("#np-title").textContent = t ? t.title : "Nada sonando";
+  $("#np-artist").textContent = t ? t.artist : "Elegí una canción";
+  $("#np-cover").style.backgroundImage = t?.coverUrl ? `url("${t.coverUrl}")` : "none";
+  $("#np-like").classList.toggle("on", !!t && liked.has(t.id));
+  document.title = t ? `${t.title} · ${t.artist}` : "Nebula";
+  if ("mediaSession" in navigator && t) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album, artwork: t.coverUrl ? [{ src: t.coverUrl }] : [] });
+  }
+  renderActive();
+}
+
+function next(auto = false) {
+  if (!queue.length) return;
+  if (auto && repeat === "one") { audio.currentTime = 0; audio.play(); return; }
+  if (qi < queue.length - 1) qi++;
+  else if (repeat === "all" || !auto) qi = 0;
+  else { audio.pause(); return; }
+  playCurrent();
+}
+function prev() {
+  if (audio.currentTime > 3 || qi <= 0) { audio.currentTime = 0; return; }
+  qi--;
+  playCurrent();
+}
+
+function fadeTo(target, ms = 220) {
+  return new Promise((res) => {
+    if (!settings.crossfade) { audio.volume = target; return res(); }
+    const start = audio.volume, t0 = performance.now();
+    const step = (now) => {
+      const k = Math.min((now - t0) / ms, 1);
+      audio.volume = start + (target - start) * k;
+      k < 1 ? requestAnimationFrame(step) : res();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+async function togglePlay() {
+  if (!current()) {
+    const list = activeView === "liked" ? [...liked.values()] : activeView === "explore" ? exploreTracks : library;
+    if (list.length) playList(filterTracks(list), 0);
+    return;
+  }
+  const vol = store.get("volume", 0.8);
+  if (audio.paused) { audio.volume = 0; await audio.play(); fadeTo(vol); }
+  else { await fadeTo(0); audio.pause(); audio.volume = vol; }
+}
+
+function toggleLike(t) {
+  if (!t) return;
+  if (liked.has(t.id)) liked.delete(t.id);
+  else liked.set(t.id, t);
+  saveLiked();
+  updateNowPlaying();
+}
+
+function updateModes() {
+  $("#btn-shuffle").classList.toggle("on", shuffle);
+  $("#btn-repeat").classList.toggle("on", repeat !== "off");
+  $("#repeat-one").classList.toggle("show", repeat === "one");
+  store.set("shuffle", shuffle);
+  store.set("repeat", repeat);
+}
+
+const PLAY = `<path d="M8 5v14l11-7z"/>`;
+const PAUSE = `<path d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/>`;
+audio.addEventListener("play", () => { $("#play-icon").innerHTML = PAUSE; $$(".row-track.playing").forEach((r) => r.classList.remove("paused")); });
+audio.addEventListener("pause", () => { $("#play-icon").innerHTML = PLAY; $$(".row-track.playing").forEach((r) => r.classList.add("paused")); });
+audio.addEventListener("ended", () => next(true));
+audio.addEventListener("error", () => current() && toast("Error al cargar: " + current().title));
+audio.addEventListener("loadedmetadata", () => {
+  $("#t-dur").textContent = fmt(audio.duration);
+  if (current() && !current().duration) current().duration = audio.duration;
+});
+let seeking = false;
+audio.addEventListener("timeupdate", () => {
+  if (seeking || !audio.duration) return;
+  $("#seek").value = (audio.currentTime / audio.duration) * 1000;
+  setFill($("#seek"));
+  $("#t-cur").textContent = fmt(audio.currentTime);
+});
+
+// ---------- Eventos ----------
+function bind() {
+  $$(".nav").forEach((b) => (b.onclick = () => showView(b.dataset.view)));
+  ["#lib-list", "#explore-list", "#liked-list", "#queue-list"].forEach((s) => {
+    $(s).addEventListener("click", onListClick);
+    $(s).addEventListener("dblclick", onListClick);
+  });
+  $("#add-folder").onclick = addFolder;
+  $("#folders").onclick = (e) => {
+    const b = e.target.closest("[data-rm]");
+    if (!b) return;
+    folders.splice(+b.dataset.rm, 1);
+    store.set("folders", folders);
+    scanAll();
+  };
+  $("#play-all").onclick = () => library.length && playList(filterTracks(library), 0);
+  $("#play-liked").onclick = () => liked.size && playList([...liked.values()], 0);
+  $("#clear-queue").onclick = () => { queue = current() ? [current()] : []; qi = queue.length ? 0 : -1; renderQueue(); };
+
+  $("#btn-play").onclick = togglePlay;
+  $("#btn-next").onclick = () => next();
+  $("#btn-prev").onclick = prev;
+  $("#btn-shuffle").onclick = () => { shuffle = !shuffle; updateModes(); };
+  $("#btn-repeat").onclick = () => { repeat = { off: "all", all: "one", one: "off" }[repeat]; updateModes(); };
+  $("#btn-queue").onclick = () => showView("queue");
+  $("#np-like").onclick = () => toggleLike(current());
+
+  const seek = $("#seek");
+  setFill(seek);
+  seek.addEventListener("input", () => { seeking = true; setFill(seek); $("#t-cur").textContent = fmt((seek.value / 1000) * audio.duration); });
+  seek.addEventListener("change", () => { if (audio.duration) audio.currentTime = (seek.value / 1000) * audio.duration; seeking = false; });
+
+  const vol = $("#volume");
+  vol.value = audio.volume;
+  setFill(vol);
+  vol.addEventListener("input", () => { audio.volume = +vol.value; store.set("volume", +vol.value); setFill(vol); });
+  let lastVol = audio.volume || 0.8;
+  $("#btn-mute").onclick = () => {
+    if (audio.volume > 0) { lastVol = audio.volume; audio.volume = 0; } else audio.volume = lastVol;
+    vol.value = audio.volume; store.set("volume", audio.volume); setFill(vol);
+  };
+
+  let searchTimer;
+  $("#search").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => (activeView === "explore" ? loadExplore($("#search").value.trim()) : renderActive()), activeView === "explore" ? 450 : 80);
+  });
+
+  if (tauri) {
+    $$("[data-win]").forEach((b) => (b.onclick = () => ({ minimize: () => tauri.win.minimize(), maximize: () => tauri.win.toggleMaximize(), close: () => tauri.win.close() })[b.dataset.win]()));
+  } else {
+    $(".win-controls").classList.add("hidden");
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.target.matches("input[type=text], input[type=search]")) { if (e.key === "Escape") e.target.blur(); return; }
+    if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+    else if (e.ctrlKey && e.key === "ArrowRight") next();
+    else if (e.ctrlKey && e.key === "ArrowLeft") prev();
+    else if (e.key === "ArrowRight") audio.currentTime += 5;
+    else if (e.key === "ArrowLeft") audio.currentTime -= 5;
+    else if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); $("#search").focus(); }
+  });
+
+  if ("mediaSession" in navigator) {
+    const ms = navigator.mediaSession;
+    ms.setActionHandler("play", togglePlay);
+    ms.setActionHandler("pause", togglePlay);
+    ms.setActionHandler("nexttrack", () => next());
+    ms.setActionHandler("previoustrack", prev);
+  }
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+// ---------- Inicio ----------
+buildSettingsUI();
+buildGenres();
+applySettings();
+bind();
+updateModes();
+renderLibrary();
+if (tauri && folders.length) scanAll(); // refresca la biblioteca en segundo plano
