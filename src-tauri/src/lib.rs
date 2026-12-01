@@ -115,6 +115,7 @@ const ALLOWED_HOSTS: &[&str] = &[
     "geocoding-api.open-meteo.com",
     "lrclib.net",
     "api.jamendo.com",
+    "www.googleapis.com",
 ];
 
 /// GET a una API pública permitida. Se hace desde Rust para evitar problemas de CORS.
@@ -167,11 +168,40 @@ async fn read_lyrics(path: String) -> Option<String> {
     .flatten()
 }
 
+/// Puerto local donde se sirve la interfaz en la versión final.
+#[cfg(all(desktop, not(debug_assertions)))]
+const LOCAL_PORT: u16 = 47821;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+
+    // En la versión final la interfaz se sirve desde http://localhost: el reproductor
+    // oficial de YouTube necesita un origen web normal (con tauri:// da "Error 153").
+    #[cfg(all(desktop, not(debug_assertions)))]
+    let builder = builder.plugin(tauri_plugin_localhost::Builder::new(LOCAL_PORT).build());
+
+    builder
         .invoke_handler(tauri::generate_handler![scan_folder, get_cover, http_get, read_lyrics])
+        .setup(|app| {
+            #[cfg(all(desktop, not(debug_assertions)))]
+            let url = tauri::WebviewUrl::External(
+                format!("http://localhost:{LOCAL_PORT}").parse().expect("url local"),
+            );
+            #[cfg(not(all(desktop, not(debug_assertions))))]
+            let url = tauri::WebviewUrl::default();
+
+            let win = tauri::WebviewWindowBuilder::new(app, "main", url).title("Nebula");
+            #[cfg(desktop)]
+            let win = win
+                .inner_size(1180.0, 760.0)
+                .min_inner_size(760.0, 520.0)
+                .transparent(true)
+                .decorations(false)
+                .shadow(false);
+            win.build()?;
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error al iniciar Nebula");
 }

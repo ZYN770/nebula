@@ -2,6 +2,8 @@ import { Effects, EFFECTS } from "./effects.js";
 import { THEMES, GLASS_STYLES, themeById } from "./themes.js";
 import { PERIODS, periodFor, describe, pickEffect, geocode, currentWeather } from "./weather.js";
 import { findLyrics, lineAt } from "./lyrics.js";
+import { PlayerEngine } from "./engine.js";
+import { searchYouTube } from "./youtube.js";
 
 // ---------- Tauri (con respaldo para probar en el navegador) ----------
 const isTauri = "__TAURI_INTERNALS__" in window;
@@ -37,7 +39,7 @@ const DEFAULTS = {
   accent: "#8b7cff", tint: "#0b0a1a", theme: "dark",
   wallpaper: "", wallOpacity: 0.6, wallBlur: 0, coverBg: false,
   jamendoId: "", compact: false, crossfade: true,
-  glass: "normal", city: "",
+  glass: "normal", city: "", ytKey: "",
 };
 const ACCENTS = ["#8b7cff", "#ff6b9a", "#ff9f43", "#ffd166", "#3ff5c8", "#4cc9f0", "#5aa8ff", "#a0e75a", "#ffffff"];
 let settings = { ...DEFAULTS, ...store.get("settings", {}) };
@@ -255,7 +257,7 @@ function localTrack(t) {
   };
 }
 
-const plain = (t) => ({ id: t.id, path: t.path, title: t.title, artist: t.artist, album: t.album, duration: t.duration, local: t.local, src: t.local ? undefined : t.src, coverUrl: t.local ? undefined : t.coverUrl });
+const plain = (t) => ({ id: t.id, path: t.path, yt: t.yt, title: t.title, artist: t.artist, album: t.album, duration: t.duration, local: t.local, src: t.local ? undefined : t.src, coverUrl: t.local ? undefined : t.coverUrl });
 const saveLiked = () => store.set("liked", [...liked.values()].map(plain));
 
 async function loadCover(t) {
@@ -395,6 +397,51 @@ function buildGenres() {
   };
 }
 
+// ---------- YouTube ----------
+const YT_CHIPS = ["Éxitos 2026", "Reggaetón", "Pop latino", "Lo-fi", "Rock en español", "Salsa", "Electrónica", "Vallenato", "Rap"];
+let ytTracks = store.get("ytLast", []);
+let ytToken = 0;
+
+async function loadYouTube(query) {
+  const msg = $("#yt-msg");
+  if (!settings.ytKey) {
+    msg.innerHTML = "Para buscar en YouTube necesitás una <b>clave de API de Google</b> (gratis).<br>Ponela en <b>Personalizar → YouTube</b>.";
+    msg.classList.remove("hidden");
+    $("#yt-list").innerHTML = "";
+    return;
+  }
+  msg.classList.add("hidden");
+  if (!query || query.trim().length < 2) return;
+  const token = ++ytToken;
+  $("#yt-list").innerHTML = `<div class="empty">Buscando en YouTube…</div>`;
+  try {
+    const tracks = await searchYouTube(getJson, settings.ytKey, query.trim());
+    if (token !== ytToken) return;
+    ytTracks = tracks;
+    store.set("ytLast", tracks);
+    renderList($("#yt-list"), ytTracks, "No encontré nada con eso.");
+  } catch (e) {
+    if (token !== ytToken) return;
+    $("#yt-list").innerHTML = "";
+    const text = String(e.message || e);
+    msg.innerHTML = /quota/i.test(text)
+      ? "Se acabó el cupo de búsquedas de YouTube por hoy. Mañana se renueva (las búsquedas ya hechas siguen guardadas)."
+      : /key|API_KEY|403|400/i.test(text) ? "La clave de API de YouTube no funciona. Revisala en <b>Personalizar → YouTube</b>." : "No pude buscar en YouTube: " + escapeHtml(text);
+    msg.classList.remove("hidden");
+  }
+}
+
+function buildYtChips() {
+  $("#yt-chips").innerHTML = YT_CHIPS.map((q) => `<button class="chip" data-q="${q}">${q}</button>`).join("");
+  $("#yt-chips").onclick = (e) => {
+    const b = e.target.closest(".chip");
+    if (!b) return;
+    $$("#yt-chips .chip").forEach((c) => c.classList.toggle("active", c === b));
+    $("#search").value = b.dataset.q;
+    loadYouTube(b.dataset.q);
+  };
+}
+
 // ---------- Renderizado de listas ----------
 const fmt = (s) => (!s || !isFinite(s) ? "0:00" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`);
 const escapeHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -412,7 +459,7 @@ const coverObserver = new IntersectionObserver((entries) => {
 
 function filterTracks(tracks) {
   const q = $("#search").value.trim().toLowerCase();
-  if (!q || activeView === "explore") return tracks;
+  if (!q || activeView === "explore" || activeView === "youtube") return tracks;
   return tracks.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q));
 }
 
@@ -467,7 +514,8 @@ const renderLiked = () => renderList($("#liked-list"), [...liked.values()], "Tod
 const renderQueue = () => renderList($("#queue-list"), queue, "La cola está vacía.");
 
 function renderActive() {
-  ({ library: renderLibrary, liked: renderLiked, queue: renderQueue, explore: () => exploreLoaded && renderList($("#explore-list"), exploreTracks, "Nada por acá.") })[activeView]?.();
+  ({ library: renderLibrary, liked: renderLiked, queue: renderQueue, explore: () => exploreLoaded && renderList($("#explore-list"), exploreTracks, "Nada por acá."),
+    youtube: () => (settings.ytKey ? renderList($("#yt-list"), ytTracks, "Buscá algo arriba o tocá un género.") : loadYouTube()) })[activeView]?.();
 }
 
 // ---------- Navegación ----------
@@ -476,14 +524,16 @@ function showView(v) {
   activeView = v;
   $$(".nav").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
   $$(".view").forEach((s) => s.classList.toggle("active", s.id === "view-" + v));
-  $("#search").placeholder = v === "explore" ? "Buscar en Jamendo…" : "Buscar canciones, artistas, álbumes…";
+  $("#search").placeholder = v === "explore" ? "Buscar en Jamendo…" : v === "youtube" ? "Buscar en YouTube y apretar Enter…" : "Buscar canciones, artistas, álbumes…";
   if (v === "explore" && !exploreLoaded) loadExplore();
   renderActive();
 }
 
 // ---------- Reproductor ----------
-const audio = new Audio();
-audio.preload = "auto";
+const audio = new PlayerEngine({
+  ytMount: $("#yt-mount"),
+  onModeChange: (isYt) => $("#yt-box").classList.toggle("hidden", !isYt),
+});
 audio.volume = store.get("volume", 0.8);
 const current = () => queue[qi];
 
@@ -502,9 +552,11 @@ function playList(tracks, index) {
 async function playCurrent() {
   const t = current();
   if (!t) return;
-  audio.src = t.src;
-  audio.volume = store.get("volume", 0.8);
-  try { await audio.play(); } catch (e) { toast("No se pudo reproducir: " + t.title); }
+  try {
+    await audio.load(t);
+    audio.volume = store.get("volume", 0.8);
+    await audio.play();
+  } catch (e) { toast(t.yt ? "No pude cargar YouTube" : "No se pudo reproducir: " + t.title); }
   updateNowPlaying();
   loadCover(t).then(() => { updateNowPlaying(); updateWallpaper(); });
 }
@@ -552,7 +604,7 @@ function fadeTo(target, ms = 220) {
 
 async function togglePlay() {
   if (!current()) {
-    const list = activeView === "liked" ? [...liked.values()] : activeView === "explore" ? exploreTracks : library;
+    const list = activeView === "liked" ? [...liked.values()] : activeView === "explore" ? exploreTracks : activeView === "youtube" ? ytTracks : library;
     if (list.length) playList(filterTracks(list), 0);
     return;
   }
@@ -582,7 +634,15 @@ const PAUSE = `<path d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/>`;
 audio.addEventListener("play", () => { $("#play-icon").innerHTML = PAUSE; $("#ly-play-icon").innerHTML = PAUSE; $$(".row-track.playing").forEach((r) => r.classList.remove("paused")); });
 audio.addEventListener("pause", () => { $("#play-icon").innerHTML = PLAY; $("#ly-play-icon").innerHTML = PLAY; $$(".row-track.playing").forEach((r) => r.classList.add("paused")); });
 audio.addEventListener("ended", () => next(true));
-audio.addEventListener("error", () => current() && toast("Error al cargar: " + current().title));
+let errorSkips = 0;
+audio.addEventListener("error", () => {
+  const t = current();
+  if (!t) return;
+  toast(t.yt ? `YouTube no deja reproducir "${t.title}" acá, paso a la siguiente` : "Error al cargar: " + t.title);
+  // Videos que no se pueden incrustar: saltar a la siguiente (con límite para no entrar en bucle)
+  if (t.yt && errorSkips++ < 5 && qi < queue.length - 1) setTimeout(() => next(), 1200);
+});
+audio.addEventListener("play", () => (errorSkips = 0));
 audio.addEventListener("loadedmetadata", () => {
   $("#t-dur").textContent = fmt(audio.duration);
   if (current() && !current().duration) current().duration = audio.duration;
@@ -598,7 +658,7 @@ audio.addEventListener("timeupdate", () => {
 // ---------- Eventos ----------
 function bind() {
   $$(".nav").forEach((b) => (b.onclick = () => showView(b.dataset.view)));
-  ["#lib-list", "#explore-list", "#liked-list", "#queue-list"].forEach((s) => {
+  ["#lib-list", "#explore-list", "#yt-list", "#liked-list", "#queue-list"].forEach((s) => {
     $(s).addEventListener("click", onListClick);
     $(s).addEventListener("dblclick", onListClick);
   });
@@ -638,8 +698,12 @@ function bind() {
   };
 
   let searchTimer;
+  $("#search").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && activeView === "youtube") loadYouTube($("#search").value);
+  });
   $("#search").addEventListener("input", () => {
     clearTimeout(searchTimer);
+    if (activeView === "youtube") return; // en YouTube se busca con Enter para cuidar el cupo
     searchTimer = setTimeout(() => (activeView === "explore" ? loadExplore($("#search").value.trim()) : renderActive()), activeView === "explore" ? 450 : 80);
   });
 
@@ -689,6 +753,7 @@ async function toggleFullscreen() {
 
 function openLyrics() {
   lyricsOpen = true;
+  document.body.classList.add("lyrics-open");
   $("#lyrics-view").classList.remove("hidden");
   setFullscreen(true);
   loadLyricsFor(current());
@@ -697,6 +762,7 @@ function openLyrics() {
 }
 function closeLyrics() {
   lyricsOpen = false;
+  document.body.classList.remove("lyrics-open");
   $("#lyrics-view").classList.add("hidden");
   setFullscreen(false);
   cancelAnimationFrame(lyRaf);
@@ -765,6 +831,7 @@ function lyricsLoop() {
 let lySeeking = false;
 
 function bindLyrics() {
+  $("#yt-size").onclick = () => $("#yt-box").classList.toggle("big");
   $("#btn-lyrics").onclick = openLyrics;
   $("#np-cover").onclick = openLyrics;
   $("#np-cover").style.cursor = "pointer";
@@ -797,6 +864,7 @@ function toast(msg) {
 // ---------- Inicio ----------
 buildSettingsUI();
 buildGenres();
+buildYtChips();
 applySettings();
 bind();
 bindLyrics();

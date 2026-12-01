@@ -31,6 +31,7 @@
         <nav>
           <button class="nav active" data-view="library"><svg viewBox="0 0 24 24"><path d="M4 4h2v16H4zM9 4h2v16H9zm5.3.6 1.9-.7 5.5 15.1-1.9.7z"/></svg><span>Biblioteca</span></button>
           <button class="nav" data-view="explore"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm3.5 6.5-5 2-2 5 5-2 2-5Z"/></svg><span>Explorar</span></button>
+          <button class="nav" data-view="youtube"><svg viewBox="0 0 24 24"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8c1.6.4 7.8.4 7.8.4s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8ZM10 15V9l5.2 3L10 15Z"/></svg><span>YouTube</span></button>
           <button class="nav" data-view="liked"><svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.5-9.3C1 8 3.4 4.5 7 4.5c2 0 3.6 1.1 5 2.8 1.4-1.7 3-2.8 5-2.8 3.6 0 6 3.5 4.5 7.2C19.5 16.4 12 21 12 21Z"/></svg><span>Favoritas</span></button>
           <button class="nav" data-view="queue"><svg viewBox="0 0 24 24"><path d="M3 6h13v2H3zm0 5h13v2H3zm0 5h8v2H3zm15-5 5 3.5-5 3.5z"/></svg><span>Cola</span></button>
         </nav>
@@ -64,6 +65,18 @@
           <div class="chips" id="genres"></div>
           <div id="explore-msg" class="empty hidden"></div>
           <div class="list" id="explore-list"></div>
+        </section>
+
+        <section id="view-youtube" class="view">
+          <div class="view-head">
+            <div>
+              <h1>YouTube</h1>
+              <p class="muted">Buscá arriba y apretá <b>Enter</b>. Usa el reproductor oficial de YouTube.</p>
+            </div>
+          </div>
+          <div class="chips" id="yt-chips"></div>
+          <div id="yt-msg" class="empty hidden"></div>
+          <div class="list" id="yt-list"></div>
         </section>
 
         <section id="view-liked" class="view">
@@ -131,6 +144,13 @@
               <p class="hint">Gratis en devportal.jamendo.com → My Account → Create a new app.</p>
             </div>
             <div class="card">
+              <h3>YouTube</h3>
+              <label class="row col">Clave de API (gratis)
+                <input type="text" id="s-ytKey" placeholder="pegá acá tu API key de Google" />
+              </label>
+              <p class="hint">console.cloud.google.com → creá un proyecto → activá <b>YouTube Data API v3</b> → Credenciales → Crear clave de API. Alcanza para unas 100 búsquedas por día (los resultados se guardan 24 h).</p>
+            </div>
+            <div class="card">
               <h3>Otros</h3>
               <label class="row check"><input type="checkbox" id="s-compact" /> Modo compacto</label>
               <label class="row check"><input type="checkbox" id="s-crossfade" /> Fundido suave al pausar</label>
@@ -170,6 +190,15 @@
           <input type="range" id="volume" min="0" max="1" step="0.01" />
         </div>
       </footer>
+    </div>
+
+    <!-- Mini reproductor de YouTube (el video tiene que verse, así lo piden las reglas de YouTube) -->
+    <div id="yt-box" class="hidden">
+      <div class="yt-head">
+        <span class="yt-label">▶ YouTube</span>
+        <button class="icon" id="yt-size" title="Agrandar / achicar"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
+      </div>
+      <div class="yt-frame"><div id="yt-mount"></div></div>
     </div>
 
     <!-- Letras en pantalla completa -->

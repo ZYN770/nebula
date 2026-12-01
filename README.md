@@ -8,13 +8,14 @@
 Reproductor de música minimalista para Linux (y pronto Android). Sin anuncios, de código abierto y con ventana transparente.
 
 > [!NOTE]
-> **Proyecto en desarrollo.** Nebula está hecho con IA usando [Claude Code](https://claude.com/claude-code), de Anthropic. Todavía es una versión temprana (0.2), así que puede tener errores y algunas cosas van a cambiar. Si encontrás un problema, abrí un *issue*.
+> **Proyecto en desarrollo.** Nebula está hecho con IA usando [Claude Code](https://claude.com/claude-code), de Anthropic. Todavía es una versión temprana (0.3), así que puede tener errores y algunas cosas van a cambiar. Si encontrás un problema, abrí un *issue*.
 
 ## Qué trae
 
 - **Tu música local**: agregá carpetas (mp3, flac, ogg, opus, m4a, wav). Lee las etiquetas y las carátulas.
 - **Música libre de Jamendo**: explorá por género o buscá. Es legal y sin anuncios.
 - **Favoritas, cola, aleatorio y repetir** (todo / una).
+- **YouTube**: buscá cualquier canción y reproducila con el reproductor oficial de YouTube (con un mini video, como piden sus reglas). Necesita una clave de API gratis de Google: *console.cloud.google.com → YouTube Data API v3 → Credenciales → Crear clave de API*. Alcanza para unas 100 búsquedas por día y los resultados se guardan 24 horas.
 - **Letras en pantalla completa**: sincronizadas línea por línea, estilo karaoke. Salen de un archivo `.lrc` al lado de la canción, de la letra incrustada en el archivo o de [LRCLIB](https://lrclib.net). Tocá una línea para saltar a esa parte.
 - **Modo Clima y hora**: el fondo cambia solo según el clima real de tu ciudad (lluvia, nieve, tormenta con relámpagos, nubes, sol) y el cielo cambia de color según la hora (amanecer, día, atardecer, noche). Usa [Open-Meteo](https://open-meteo.com).
 - **Personalización**:
@@ -32,13 +33,13 @@ Reproductor de música minimalista para Linux (y pronto Android). Sin anuncios, 
 En Debian, Ubuntu, Mint o Pop!_OS:
 
 ```bash
-sudo apt install ./Nebula_0.2.0_amd64.deb
+sudo apt install ./Nebula_0.3.0_amd64.deb
 ```
 
 En cualquier otra distro, usá el AppImage:
 
 ```bash
-chmod +x Nebula_0.2.0_amd64.AppImage && ./Nebula_0.2.0_amd64.AppImage
+chmod +x Nebula_0.3.0_amd64.AppImage && ./Nebula_0.3.0_amd64.AppImage
 ```
 
 ### NixOS
@@ -126,6 +127,7 @@ npm run tauri android build
 - [x] Letras sincronizadas en pantalla completa
 - [x] Temas, vidrio líquido y modo clima y hora
 - [ ] Probar la compilación en NixOS
+- [x] YouTube (reproductor oficial)
 - [ ] Versión para Android
 - [ ] Listas de reproducción propias
 - [ ] Ecualizador
