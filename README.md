@@ -1,6 +1,14 @@
 # Nebula
 
+![Estado: en desarrollo](https://img.shields.io/badge/estado-en%20desarrollo-orange?style=flat-square)
+![Hecho con Claude Code](https://img.shields.io/badge/hecho%20con-Claude%20Code-D97757?style=flat-square)
+![Licencia MIT](https://img.shields.io/badge/licencia-MIT-blue?style=flat-square)
+![Linux](https://img.shields.io/badge/Linux-NixOS%20%7C%20Debian%20%7C%20AppImage-4493F8?style=flat-square)
+
 Reproductor de música minimalista para Linux (y pronto Android). Sin anuncios, de código abierto y con ventana transparente.
+
+> [!NOTE]
+> **Proyecto en desarrollo.** Nebula está hecho con IA usando [Claude Code](https://claude.com/claude-code), de Anthropic. Todavía es una versión temprana (0.1), así que puede tener errores y algunas cosas van a cambiar. Si encontrás un problema, abrí un *issue*.
 
 ## Qué trae
 
@@ -105,6 +113,21 @@ El proyecto usa Tauri 2, que también compila para Android:
 npm run tauri android init
 npm run tauri android build
 ```
+
+## Hoja de ruta
+
+- [x] Reproductor para Linux con música local y Jamendo
+- [x] Transparencia, blur y fondos animados
+- [x] Paquete para NixOS (flake)
+- [ ] Probar la compilación en NixOS
+- [ ] Versión para Android
+- [ ] Listas de reproducción propias
+- [ ] Letras de canciones
+- [ ] Ecualizador
+
+## Créditos
+
+Desarrollado con IA usando [Claude Code](https://claude.com/claude-code).
 
 ## Licencia
 
