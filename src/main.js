@@ -337,6 +337,10 @@ async function loadExplore(search = "") {
     return;
   }
   msg.classList.add("hidden");
+  if (search && search.length < 2) {
+    $("#explore-list").innerHTML = `<div class="empty">Escribí al menos 2 letras para buscar.</div>`;
+    return;
+  }
   $("#explore-list").innerHTML = `<div class="empty">Cargando…</div>`;
   const token = ++exploreToken;
   try {
@@ -351,8 +355,15 @@ async function loadExplore(search = "") {
     const start = Math.min(store.get("jamendoWorks", {})[kind] ?? 0, attempts.length - 1);
     const order = [...attempts.slice(start), ...attempts.slice(0, start)];
     let tracks = [];
+    let lastError = null;
     for (const params of order) {
-      tracks = await jamendo(params);
+      try {
+        tracks = await jamendo(params);
+      } catch (err) {
+        if (err.message === "no-id") throw err;
+        lastError = err; // una alternativa falló: se prueba la siguiente
+        tracks = [];
+      }
       if (token !== exploreToken) return;
       if (tracks.length) {
         store.set("jamendoWorks", { ...store.get("jamendoWorks", {}), [kind]: attempts.indexOf(params) });
@@ -360,6 +371,7 @@ async function loadExplore(search = "") {
       }
     }
     if (token !== exploreToken) return; // ya se pidió otra cosa
+    if (!tracks.length && lastError) throw lastError;
     exploreTracks = tracks;
     exploreLoaded = true;
     renderList($("#explore-list"), exploreTracks, "No encontré nada con eso.");
