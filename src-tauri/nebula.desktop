@@ -1,0 +1,12 @@
+[Desktop Entry]
+Categories={{categories}}
+Comment={{comment}}
+Comment[es]=Reproductor de música minimalista y sin anuncios
+Exec={{exec}}
+StartupWMClass=nebula
+Icon={{icon}}
+Name={{name}}
+GenericName=Reproductor de música
+Keywords=music;musica;música;player;reproductor;letras;lyrics;youtube;jamendo;ecualizador;
+Terminal=false
+Type=Application
