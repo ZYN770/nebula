@@ -1,4 +1,7 @@
 import { Effects, EFFECTS } from "./effects.js";
+import { THEMES, GLASS_STYLES, themeById } from "./themes.js";
+import { PERIODS, periodFor, describe, pickEffect, geocode, currentWeather } from "./weather.js";
+import { findLyrics, lineAt } from "./lyrics.js";
 
 // ---------- Tauri (con respaldo para probar en el navegador) ----------
 const isTauri = "__TAURI_INTERNALS__" in window;
@@ -10,6 +13,14 @@ if (isTauri) {
     import("@tauri-apps/plugin-dialog"),
   ]);
   tauri = { invoke: core.invoke, fileSrc: core.convertFileSrc, win: win.getCurrentWindow(), open: dialog.open };
+}
+
+/** GET JSON: en la app lo hace Rust (sin CORS); en el navegador, fetch. */
+async function getJson(url) {
+  if (tauri) return JSON.parse(await tauri.invoke("http_get", { url }));
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
 }
 
 const $ = (s) => document.querySelector(s);
@@ -26,6 +37,7 @@ const DEFAULTS = {
   accent: "#8b7cff", tint: "#0b0a1a", theme: "dark",
   wallpaper: "", wallOpacity: 0.6, wallBlur: 0, coverBg: false,
   jamendoId: "", compact: false, crossfade: true,
+  glass: "normal", city: "",
 };
 const ACCENTS = ["#8b7cff", "#ff6b9a", "#ff9f43", "#ffd166", "#3ff5c8", "#4cc9f0", "#5aa8ff", "#a0e75a", "#ffffff"];
 let settings = { ...DEFAULTS, ...store.get("settings", {}) };
@@ -43,14 +55,115 @@ function applySettings() {
   root.style.setProperty("--radius", s.radius + "px");
   root.style.setProperty("--wall-opacity", s.wallOpacity);
   root.style.setProperty("--wall-blur", s.wallBlur + "px");
-  root.dataset.theme = s.theme;
+  root.dataset.theme = themeById(s.theme)?.mode || s.theme;
+  root.dataset.glass = s.glass;
   root.dataset.compact = s.compact;
-  fx.set({ type: s.fx, intensity: +s.fxIntensity, speed: +s.fxSpeed, accent: s.accent });
+  const auto = s.fx === "auto";
+  fx.set({ type: auto ? autoState.fx : s.fx, intensity: +s.fxIntensity, speed: +s.fxSpeed, accent: s.accent });
+  $("#bg-sky").classList.toggle("on", auto);
+  $("#bg-sky").style.background = PERIODS[autoState.period].sky;
+  $("#weather-box").classList.toggle("show", auto);
   updateWallpaper();
   $$(".fx-opt").forEach((b) => b.classList.toggle("active", b.dataset.fx === s.fx));
   $$(".swatch").forEach((b) => b.classList.toggle("active", b.dataset.c === s.accent));
   store.set("settings", s);
 }
+
+// ---------- Modo "Clima y hora" ----------
+const autoState = { fx: "stars", period: periodFor(), weather: null, error: "" };
+let weatherTimer = 0;
+
+function refreshAuto() {
+  autoState.period = periodFor();
+  const w = autoState.weather;
+  autoState.fx = pickEffect(w ? describe(w.code).fx : null, autoState.period, w?.isDay);
+  const st = $("#weather-status");
+  const when = PERIODS[autoState.period].name;
+  if (autoState.error) st.innerHTML = `⚠ ${escapeHtml(autoState.error)} · uso solo la hora (${when})`;
+  else if (w) {
+    const d = describe(w.code);
+    st.innerHTML = `${d.icon} <b>${escapeHtml(w.place)}</b> · ${w.temp}° · ${d.label} · ${when}`;
+  } else st.textContent = settings.city ? "Consultando el clima…" : `Sin ciudad: uso solo la hora (${when}).`;
+  if (settings.fx === "auto") applySettings();
+}
+
+async function updateWeather() {
+  clearTimeout(weatherTimer);
+  autoState.error = "";
+  const city = settings.city.trim();
+  if (!city) { autoState.weather = null; refreshAuto(); return; }
+  try {
+    let geo = store.get("geo", null);
+    if (!geo || geo.query !== city) {
+      geo = { query: city, ...(await geocode(getJson, city)) };
+      store.set("geo", geo);
+    }
+    autoState.weather = { ...(await currentWeather(getJson, geo)), place: geo.name };
+  } catch (e) {
+    autoState.weather = null;
+    autoState.error = e.message?.startsWith("No encontré") ? e.message : "No pude consultar el clima";
+  }
+  refreshAuto();
+  weatherTimer = setTimeout(updateWeather, 15 * 60 * 1000); // cada 15 minutos
+}
+setInterval(refreshAuto, 60 * 1000); // la hora del día se revisa cada minuto
+
+// ---------- Desplegables con blur ----------
+const CHEV = `<svg class="chev" viewBox="0 0 24 24"><path d="m7 9 5 5 5-5z"/></svg>`;
+let openMenu = null;
+function closeMenu() {
+  if (!openMenu) return;
+  openMenu.menu.remove();
+  openMenu.btn.classList.remove("open");
+  openMenu = null;
+}
+function makeDropdown(el, options, get, set) {
+  const label = (o) => `<span class="dd-label">${o.color ? `<span class="dd-dot" style="background:${o.color}"></span>` : ""}${escapeHtml(o.name)}</span>`;
+  const render = () => {
+    const cur = options.find((o) => o.id === get()) || options[0];
+    el.innerHTML = `<button class="dd-btn" type="button">${label(cur)}${CHEV}</button>`;
+    const btn = el.firstChild;
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const wasMine = openMenu?.btn === btn;
+      closeMenu();
+      if (wasMine) return;
+      const menu = document.createElement("div");
+      menu.className = "dd-menu";
+      menu.innerHTML = options.map((o) => `<button class="dd-opt ${o.id === get() ? "sel" : ""}" data-id="${o.id}">${label(o)}</button>`).join("");
+      document.body.appendChild(menu);
+      const r = btn.getBoundingClientRect();
+      const h = Math.min(menu.scrollHeight, 320);
+      const below = innerHeight - r.bottom > h + 12;
+      menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 10) + "px";
+      menu.style.top = (below ? r.bottom + 6 : r.top - h - 6) + "px";
+      menu.style.minWidth = r.width + "px";
+      menu.onclick = (ev) => {
+        const o = ev.target.closest(".dd-opt");
+        if (!o) return;
+        set(o.dataset.id);
+        closeMenu();
+        render();
+      };
+      btn.classList.add("open");
+      openMenu = { menu, btn };
+    };
+  };
+  render();
+  return render;
+}
+document.addEventListener("click", (e) => openMenu && !openMenu.menu.contains(e.target) && closeMenu());
+addEventListener("resize", closeMenu);
+
+// ---------- Reflejo del vidrio líquido (sigue al mouse) ----------
+document.addEventListener("mousemove", (e) => {
+  if (settings.glass !== "liquid") return;
+  for (const el of document.querySelectorAll(".glass")) {
+    const r = el.getBoundingClientRect();
+    el.style.setProperty("--mx", e.clientX - r.left + "px");
+    el.style.setProperty("--my", e.clientY - r.top + "px");
+  }
+}, { passive: true });
 
 function updateWallpaper() {
   const cover = settings.coverBg && current()?.coverUrl;
@@ -63,12 +176,21 @@ function setFill(el) {
   el.style.setProperty("--fill", ((el.value - min) / (max - min)) * 100 + "%");
 }
 
+let cityTimer = 0;
 function buildSettingsUI() {
   $("#fx-grid").innerHTML = EFFECTS.map((e) => `<button class="fx-opt" data-fx="${e.id}"><span>${e.icon}</span>${e.name}</button>`).join("");
   $("#fx-grid").onclick = (e) => {
     const b = e.target.closest(".fx-opt");
-    if (b) { settings.fx = b.dataset.fx; applySettings(); }
+    if (b) { settings.fx = b.dataset.fx; applySettings(); if (settings.fx === "auto") refreshAuto(); }
   };
+  makeDropdown($("#dd-theme"), THEMES.map((t) => ({ id: t.id, name: t.name, color: t.accent })), () => settings.theme, (id) => {
+    const t = themeById(id);
+    Object.assign(settings, { theme: id, tint: t.tint, accent: t.accent });
+    $("#s-accent").value = t.accent;
+    $("#s-tint").value = t.tint;
+    applySettings();
+  });
+  makeDropdown($("#dd-glass"), GLASS_STYLES, () => settings.glass, (id) => { settings.glass = id; applySettings(); });
   $("#swatches").innerHTML = ACCENTS.map((c) => `<button class="swatch" data-c="${c}" style="background:${c}"></button>`).join("");
   $("#swatches").onclick = (e) => {
     const b = e.target.closest(".swatch");
@@ -85,6 +207,7 @@ function buildSettingsUI() {
       if (el.type === "range") setFill(el);
       applySettings();
       if (key === "jamendoId") exploreLoaded = false;
+      if (key === "city") { clearTimeout(cityTimer); cityTimer = setTimeout(updateWeather, 900); }
     });
   }
   $("#pick-wallpaper").onclick = async () => {
@@ -188,8 +311,7 @@ let genre = "";
 async function jamendo(params) {
   if (!settings.jamendoId) throw new Error("no-id");
   const q = new URLSearchParams({ client_id: settings.jamendoId, format: "json", limit: "60", audioformat: "mp32", imagesize: "300", ...params });
-  const res = await fetch("https://api.jamendo.com/v3.0/tracks/?" + q);
-  const data = await res.json();
+  const data = await getJson("https://api.jamendo.com/v3.0/tracks/?" + q);
   if (data.headers?.status !== "success") throw new Error(data.headers?.error_message || "Error de Jamendo");
   return data.results.map((r) => ({
     id: "jam:" + r.id, title: r.name, artist: r.artist_name, album: r.album_name || "",
@@ -352,6 +474,7 @@ function updateNowPlaying() {
   $("#np-cover").style.backgroundImage = t?.coverUrl ? `url("${t.coverUrl}")` : "none";
   $("#np-like").classList.toggle("on", !!t && liked.has(t.id));
   document.title = t ? `${t.title} · ${t.artist}` : "Nebula";
+  if (lyricsOpen) loadLyricsFor(t);
   if ("mediaSession" in navigator && t) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album, artwork: t.coverUrl ? [{ src: t.coverUrl }] : [] });
   }
@@ -414,8 +537,8 @@ function updateModes() {
 
 const PLAY = `<path d="M8 5v14l11-7z"/>`;
 const PAUSE = `<path d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/>`;
-audio.addEventListener("play", () => { $("#play-icon").innerHTML = PAUSE; $$(".row-track.playing").forEach((r) => r.classList.remove("paused")); });
-audio.addEventListener("pause", () => { $("#play-icon").innerHTML = PLAY; $$(".row-track.playing").forEach((r) => r.classList.add("paused")); });
+audio.addEventListener("play", () => { $("#play-icon").innerHTML = PAUSE; $("#ly-play-icon").innerHTML = PAUSE; $$(".row-track.playing").forEach((r) => r.classList.remove("paused")); });
+audio.addEventListener("pause", () => { $("#play-icon").innerHTML = PLAY; $("#ly-play-icon").innerHTML = PLAY; $$(".row-track.playing").forEach((r) => r.classList.add("paused")); });
 audio.addEventListener("ended", () => next(true));
 audio.addEventListener("error", () => current() && toast("Error al cargar: " + current().title));
 audio.addEventListener("loadedmetadata", () => {
@@ -487,6 +610,9 @@ function bind() {
   document.addEventListener("keydown", (e) => {
     if (e.target.matches("input[type=text], input[type=search]")) { if (e.key === "Escape") e.target.blur(); return; }
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+    else if (e.key === "Escape" && lyricsOpen) closeLyrics();
+    else if (e.key.toLowerCase() === "l" && !e.ctrlKey) (lyricsOpen ? closeLyrics() : openLyrics());
+    else if (e.key.toLowerCase() === "f" && !e.ctrlKey && lyricsOpen) toggleFullscreen();
     else if (e.ctrlKey && e.key === "ArrowRight") next();
     else if (e.ctrlKey && e.key === "ArrowLeft") prev();
     else if (e.key === "ArrowRight") audio.currentTime += 5;
@@ -503,6 +629,120 @@ function bind() {
   }
 }
 
+// ---------- Letras en pantalla completa ----------
+let lyricsOpen = false;
+let lyrics = null; // { synced, lines, source }
+let lyActive = -2;
+let lyRaf = 0;
+
+async function setFullscreen(on) {
+  if (tauri) await tauri.win.setFullscreen(on).catch(() => {});
+  else if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+  else if (!on && document.fullscreenElement) document.exitFullscreen?.();
+}
+async function toggleFullscreen() {
+  const now = tauri ? await tauri.win.isFullscreen().catch(() => false) : !!document.fullscreenElement;
+  setFullscreen(!now);
+}
+
+function openLyrics() {
+  lyricsOpen = true;
+  $("#lyrics-view").classList.remove("hidden");
+  setFullscreen(true);
+  loadLyricsFor(current());
+  cancelAnimationFrame(lyRaf);
+  lyRaf = requestAnimationFrame(lyricsLoop);
+}
+function closeLyrics() {
+  lyricsOpen = false;
+  $("#lyrics-view").classList.add("hidden");
+  setFullscreen(false);
+  cancelAnimationFrame(lyRaf);
+}
+
+async function loadLyricsFor(t) {
+  $("#ly-title").textContent = t ? t.title : "Nada sonando";
+  $("#ly-artist").textContent = t ? t.artist : "Poné una canción para ver la letra";
+  const cover = t?.coverUrl ? `url("${t.coverUrl}")` : "none";
+  $("#ly-cover").style.backgroundImage = cover;
+  $("#ly-bg").style.backgroundImage = cover;
+  $("#ly-source").textContent = "";
+  lyrics = null;
+  lyActive = -2;
+  const box = $("#ly-lines");
+  const scroll = $("#ly-scroll");
+  scroll.classList.remove("plain");
+  box.style.transform = "";
+  if (!t) { box.innerHTML = `<div class="ly-msg">♪</div>`; return; }
+  box.innerHTML = `<div class="ly-msg">Buscando la letra…</div>`;
+  const id = t.id;
+  const found = await findLyrics(t, {
+    getJson,
+    readLocal: tauri ? (path) => tauri.invoke("read_lyrics", { path }) : null,
+  }).catch(() => null);
+  if (current()?.id !== id) return; // cambió de canción mientras buscaba
+  if (!t.coverUrl) loadCover(t).then((u) => u && current()?.id === id && ($("#ly-cover").style.backgroundImage = $("#ly-bg").style.backgroundImage = `url("${u}")`));
+  if (!found || !found.lines.length) {
+    box.innerHTML = `<div class="ly-msg">No encontré la letra de esta canción.<br><span style="font-size:15px">Tip: poné un archivo <b>.lrc</b> con el mismo nombre al lado de la canción.</span></div>`;
+    return;
+  }
+  lyrics = found;
+  $("#ly-source").textContent = (found.synced ? "Letra sincronizada · " : "Letra · ") + found.source;
+  scroll.classList.toggle("plain", !found.synced);
+  box.classList.toggle("ly-plain", !found.synced);
+  box.innerHTML = found.lines.map((l, i) => `<div class="ly-line ${l.text ? "" : "empty"}" data-i="${i}">${escapeHtml(l.text) || ""}</div>`).join("");
+}
+
+function lyricsLoop() {
+  if (!lyricsOpen) return;
+  const d = audio.duration || 0;
+  if (!lySeeking && d) {
+    $("#ly-seek").value = (audio.currentTime / d) * 1000;
+    setFill($("#ly-seek"));
+    $("#ly-cur").textContent = fmt(audio.currentTime);
+    $("#ly-dur").textContent = fmt(d);
+  }
+  if (lyrics?.synced) {
+    const i = lineAt(lyrics.lines, audio.currentTime);
+    if (i !== lyActive) {
+      lyActive = i;
+      const els = $("#ly-lines").children;
+      for (let k = 0; k < els.length; k++) {
+        els[k].classList.toggle("active", k === i);
+        els[k].classList.toggle("past", k < i);
+      }
+      const target = els[Math.max(i, 0)];
+      if (target) {
+        const h = $("#ly-scroll").clientHeight;
+        $("#ly-lines").style.transform = `translateY(${h * 0.38 - target.offsetTop - target.offsetHeight / 2}px)`;
+      }
+    }
+  }
+  lyRaf = requestAnimationFrame(lyricsLoop);
+}
+let lySeeking = false;
+
+function bindLyrics() {
+  $("#btn-lyrics").onclick = openLyrics;
+  $("#np-cover").onclick = openLyrics;
+  $("#np-cover").style.cursor = "pointer";
+  $("#ly-close").onclick = closeLyrics;
+  $("#ly-fs").onclick = toggleFullscreen;
+  $("#ly-play").onclick = togglePlay;
+  $("#ly-next").onclick = () => next();
+  $("#ly-prev").onclick = prev;
+  $("#ly-lines").onclick = (e) => {
+    const line = e.target.closest(".ly-line");
+    if (!line || !lyrics?.synced) return;
+    audio.currentTime = lyrics.lines[+line.dataset.i].t;
+    lyActive = -2;
+  };
+  const seek = $("#ly-seek");
+  seek.addEventListener("input", () => { lySeeking = true; setFill(seek); });
+  seek.addEventListener("change", () => { if (audio.duration) audio.currentTime = (seek.value / 1000) * audio.duration; lySeeking = false; lyActive = -2; });
+  addEventListener("resize", () => (lyActive = -2));
+}
+
 let toastTimer;
 function toast(msg) {
   const el = $("#toast");
@@ -517,6 +757,8 @@ buildSettingsUI();
 buildGenres();
 applySettings();
 bind();
+bindLyrics();
+updateWeather();
 updateModes();
 renderLibrary();
 if (tauri && folders.length) scanAll(); // refresca la biblioteca en segundo plano

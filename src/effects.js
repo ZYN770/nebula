@@ -1,12 +1,16 @@
 // Efectos de fondo animados en canvas: estrellas, nieve, lluvia, luciérnagas, aurora.
 
 export const EFFECTS = [
+  { id: "auto", name: "Clima y hora", icon: "☾" },
   { id: "none", name: "Nada", icon: "○" },
   { id: "stars", name: "Noche", icon: "✦" },
   { id: "snow", name: "Nieve", icon: "❄" },
   { id: "rain", name: "Lluvia", icon: "☂" },
   { id: "fireflies", name: "Luciérnagas", icon: "✺" },
   { id: "aurora", name: "Aurora", icon: "≋" },
+  { id: "sun", name: "Sol", icon: "☀" },
+  { id: "clouds", name: "Nubes", icon: "☁" },
+  { id: "storm", name: "Tormenta", icon: "⚡" },
 ];
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -57,9 +61,13 @@ export class Effects {
       stars: () => ({ x: rand(0, this.w), y: rand(0, this.h), r: rand(0.3, 1.5), p: rand(0, 6.28), s: rand(0.5, 2) }),
       snow: () => ({ x: rand(0, this.w), y: rand(-this.h, this.h), r: rand(1, 3.6), vy: rand(20, 60), d: rand(0, 6.28), o: rand(0.4, 0.95) }),
       rain: () => ({ x: rand(0, this.w), y: rand(-this.h, this.h), l: rand(10, 24), vy: rand(500, 900), o: rand(0.15, 0.45) }),
+      storm: () => ({ x: rand(0, this.w), y: rand(-this.h, this.h), l: rand(14, 30), vy: rand(800, 1300), o: rand(0.2, 0.5) }),
+      sun: () => ({ x: rand(0, this.w), y: rand(0, this.h), r: rand(0.6, 2), vx: rand(-6, 6), vy: rand(-8, -2), p: rand(0, 6.28) }),
+      clouds: () => ({ x: rand(-300, this.w), y: rand(-60, this.h * 0.7), s: rand(120, 320), vx: rand(6, 18), o: rand(0.05, 0.13) }),
       fireflies: () => ({ x: rand(0, this.w), y: rand(0, this.h), vx: rand(-15, 15), vy: rand(-15, 15), r: rand(1.2, 2.8), p: rand(0, 6.28) }),
     };
-    const counts = { stars: 260, snow: 160, rain: 240, fireflies: 45 };
+    const counts = { stars: 260, snow: 160, rain: 240, fireflies: 45, storm: 380, sun: 70, clouds: 9 };
+    this.flash = 0;
     if (make[this.type]) for (let i = 0; i < n(counts[this.type]); i++) this.parts.push(make[this.type]());
   }
 
@@ -135,6 +143,102 @@ export class Effects {
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+  }
+
+  storm(dt) {
+    // Lluvia fuerte + relámpagos
+    this.rain.call(this, dt);
+    const { ctx } = this;
+    if (this.flash <= 0 && Math.random() < 0.0035 * this.speed) {
+      this.flash = 1;
+      this.bolt = this.makeBolt();
+    }
+    if (this.flash > 0) {
+      const a = this.flash > 0.7 ? 0.35 : this.flash * 0.25;
+      ctx.fillStyle = `rgba(220,225,255,${a})`;
+      ctx.fillRect(0, 0, this.w, this.h);
+      if (this.flash > 0.55 && this.bolt) {
+        ctx.strokeStyle = `rgba(255,255,255,${this.flash})`;
+        ctx.lineWidth = 2;
+        ctx.shadowColor = "#b9c6ff";
+        ctx.shadowBlur = 18;
+        ctx.beginPath();
+        this.bolt.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+      this.flash -= dt * 2.2;
+    }
+  }
+
+  makeBolt() {
+    let x = rand(this.w * 0.15, this.w * 0.85), y = 0;
+    const pts = [[x, y]];
+    while (y < this.h * rand(0.45, 0.8)) {
+      x += rand(-40, 40);
+      y += rand(20, 50);
+      pts.push([x, y]);
+    }
+    return pts;
+  }
+
+  sun(dt) {
+    const { ctx } = this;
+    // Rayos de luz que giran despacio desde la esquina
+    const cx = this.w * 0.85, cy = -this.h * 0.1;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < 7; i++) {
+      const ang = Math.PI * 0.55 + i * 0.13 + Math.sin(this.t * 0.15 + i) * 0.04;
+      const len = Math.hypot(this.w, this.h) * 1.2;
+      const spread = 0.035 + (i % 3) * 0.012;
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, len);
+      g.addColorStop(0, `rgba(255,236,190,${0.16 * this.intensity})`);
+      g.addColorStop(1, "rgba(255,236,190,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(ang - spread) * len, cy + Math.sin(ang - spread) * len);
+      ctx.lineTo(cx + Math.cos(ang + spread) * len, cy + Math.sin(ang + spread) * len);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, this.h * 0.7);
+    glow.addColorStop(0, "rgba(255,220,150,0.28)");
+    glow.addColorStop(1, "rgba(255,220,150,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, this.w, this.h);
+    ctx.restore();
+    // Polvo flotando en la luz
+    ctx.fillStyle = "#fff6dc";
+    for (const d of this.parts) {
+      d.x += d.vx * dt; d.y += d.vy * dt;
+      if (d.y < -5) { d.y = this.h + 5; d.x = rand(0, this.w); }
+      ctx.globalAlpha = 0.25 + 0.5 * Math.abs(Math.sin(this.t + d.p));
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, 6.28);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  clouds(dt) {
+    const { ctx } = this;
+    for (const c of this.parts) {
+      c.x += c.vx * dt;
+      if (c.x - c.s * 2 > this.w) { c.x = -c.s * 2; c.y = rand(-60, this.h * 0.7); }
+      // Cada nube son varias manchas suaves
+      for (let k = 0; k < 4; k++) {
+        const bx = c.x + (k - 1.5) * c.s * 0.55, by = c.y + Math.sin(k * 1.7) * c.s * 0.18, r = c.s * (0.55 + (k % 2) * 0.2);
+        const g = ctx.createRadialGradient(bx, by, 0, bx, by, r);
+        g.addColorStop(0, `rgba(235,240,255,${c.o})`);
+        g.addColorStop(1, "rgba(235,240,255,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(bx, by, r, 0, 6.28);
+        ctx.fill();
+      }
+    }
   }
 
   fireflies(dt) {

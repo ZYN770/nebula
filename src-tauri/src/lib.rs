@@ -1,5 +1,6 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use lofty::prelude::*;
+use lofty::tag::ItemKey;
 use serde::Serialize;
 use std::path::Path;
 use walkdir::WalkDir;
@@ -108,11 +109,69 @@ async fn get_cover(path: String) -> Option<String> {
     .flatten()
 }
 
+/// Hosts a los que la app puede consultar (clima, letras y Jamendo).
+const ALLOWED_HOSTS: &[&str] = &[
+    "api.open-meteo.com",
+    "geocoding-api.open-meteo.com",
+    "lrclib.net",
+    "api.jamendo.com",
+];
+
+/// GET a una API pública permitida. Se hace desde Rust para evitar problemas de CORS.
+#[tauri::command]
+async fn http_get(url: String) -> Result<String, String> {
+    let parsed = url::Url::parse(&url).map_err(|e| e.to_string())?;
+    let host = parsed.host_str().unwrap_or_default();
+    if parsed.scheme() != "https" || !ALLOWED_HOSTS.contains(&host) {
+        return Err(format!("host no permitido: {host}"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let agent = ureq::AgentBuilder::new()
+            .timeout(std::time::Duration::from_secs(15))
+            .user_agent("Nebula/0.1 (https://github.com/ZYN770/nebula)")
+            .build();
+        match agent.get(parsed.as_str()).call() {
+            Ok(res) => res.into_string().map_err(|e| e.to_string()),
+            Err(ureq::Error::Status(404, _)) => Err("404".into()),
+            Err(e) => Err(e.to_string()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Letra de una canción local: primero un .lrc con el mismo nombre, después la incrustada.
+#[tauri::command]
+async fn read_lyrics(path: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = Path::new(&path);
+        for ext in ["lrc", "LRC", "txt"] {
+            if let Ok(text) = std::fs::read_to_string(p.with_extension(ext)) {
+                if !text.trim().is_empty() {
+                    return Some(text);
+                }
+            }
+        }
+        let file = lofty::read_from_path(p).ok()?;
+        for tag in file.tags() {
+            if let Some(l) = tag.get_string(&ItemKey::Lyrics) {
+                if !l.trim().is_empty() {
+                    return Some(l.to_string());
+                }
+            }
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_folder, get_cover])
+        .invoke_handler(tauri::generate_handler![scan_folder, get_cover, http_get, read_lyrics])
         .run(tauri::generate_context!())
         .expect("error al iniciar Nebula");
 }

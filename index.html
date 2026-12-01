@@ -10,6 +10,7 @@
     <!-- Capas de fondo: tinte + fondo de pantalla + efecto animado -->
     <div id="bg-tint"></div>
     <div id="bg-wallpaper"></div>
+    <div id="bg-sky"></div>
     <canvas id="fx"></canvas>
 
     <div id="app">
@@ -89,6 +90,12 @@
               <div class="fx-grid" id="fx-grid"></div>
               <label class="row">Intensidad <input type="range" id="s-fxIntensity" min="0.2" max="2" step="0.1" /></label>
               <label class="row">Velocidad <input type="range" id="s-fxSpeed" min="0.2" max="2.5" step="0.1" /></label>
+              <div id="weather-box" class="weather-box">
+                <label class="row col">Tu ciudad (para el clima)
+                  <input type="text" id="s-city" placeholder="ej: Medellín, Bogotá, Buenos Aires" />
+                </label>
+                <div class="weather-status" id="weather-status">Sin ciudad: uso solo la hora del día.</div>
+              </div>
             </div>
             <div class="card">
               <h3>Vidrio</h3>
@@ -99,13 +106,12 @@
               <p class="hint">Con transparencia baja ves tu escritorio detrás. En Hyprland el blur del escritorio sale solo; en GNOME usá la extensión Blur my Shell.</p>
             </div>
             <div class="card">
-              <h3>Color</h3>
+              <h3>Diseño</h3>
+              <div class="row">Tema <div class="dd" id="dd-theme"></div></div>
+              <div class="row">Estilo de vidrio <div class="dd" id="dd-glass"></div></div>
               <div class="swatches" id="swatches"></div>
               <label class="row">Color propio <input type="color" id="s-accent" /></label>
               <label class="row">Tono del fondo <input type="color" id="s-tint" /></label>
-              <label class="row">Tema
-                <select id="s-theme"><option value="dark">Oscuro</option><option value="light">Claro</option></select>
-              </label>
             </div>
             <div class="card">
               <h3>Fondo de pantalla</h3>
@@ -158,11 +164,38 @@
           </div>
         </div>
         <div class="right">
+          <button class="icon" id="btn-lyrics" title="Letras en pantalla completa"><svg viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 1 4 4v4a4 4 0 0 1-8 0V7a4 4 0 0 1 4-4Zm-7 8h2a5 5 0 0 0 10 0h2a7 7 0 0 1-6 6.9V21h-2v-3.1A7 7 0 0 1 5 11Z"/></svg></button>
           <button class="icon" id="btn-queue" title="Cola"><svg viewBox="0 0 24 24"><path d="M3 6h13v2H3zm0 5h13v2H3zm0 5h8v2H3zm15-5 5 3.5-5 3.5z"/></svg></button>
           <button class="icon" id="btn-mute" title="Silenciar"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4Z"/></svg></button>
           <input type="range" id="volume" min="0" max="1" step="0.01" />
         </div>
       </footer>
+    </div>
+
+    <!-- Letras en pantalla completa -->
+    <div id="lyrics-view" class="hidden">
+      <div class="ly-bg" id="ly-bg"></div>
+      <div class="ly-top">
+        <span class="ly-source muted" id="ly-source"></span>
+        <div class="ly-top-btns">
+          <button class="icon" id="ly-fs" title="Pantalla completa (F)"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
+          <button class="icon" id="ly-close" title="Cerrar (Esc)"><svg viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button>
+        </div>
+      </div>
+      <div class="ly-body">
+        <div class="ly-side">
+          <div class="ly-cover" id="ly-cover"></div>
+          <div class="ly-title" id="ly-title"></div>
+          <div class="ly-artist muted" id="ly-artist"></div>
+          <div class="ly-progress"><span id="ly-cur">0:00</span><input type="range" id="ly-seek" min="0" max="1000" value="0" /><span id="ly-dur">0:00</span></div>
+          <div class="controls">
+            <button class="icon" id="ly-prev"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zm3.5 7L19 5v14z"/></svg></button>
+            <button class="icon play" id="ly-play"><svg viewBox="0 0 24 24" id="ly-play-icon"><path d="M8 5v14l11-7z"/></svg></button>
+            <button class="icon" id="ly-next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM5 5l9.5 7L5 19z"/></svg></button>
+          </div>
+        </div>
+        <div class="ly-scroll" id="ly-scroll"><div class="ly-lines" id="ly-lines"></div></div>
+      </div>
     </div>
 
     <div id="toast"></div>
