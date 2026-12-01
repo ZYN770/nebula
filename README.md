@@ -29,6 +29,28 @@ En cualquier otra distro, usá el AppImage:
 chmod +x Nebula_0.1.0_amd64.AppImage && ./Nebula_0.1.0_amd64.AppImage
 ```
 
+### NixOS
+
+Con flakes activados, para probarla sin instalar:
+
+```bash
+nix run github:ZYN770/nebula
+```
+
+Para instalarla en el sistema, agregá el input en tu `flake.nix`:
+
+```nix
+inputs.nebula.url = "github:ZYN770/nebula";
+```
+
+Y en tu `configuration.nix` (o en `home.packages` si usás Home Manager):
+
+```nix
+environment.systemPackages = [ inputs.nebula.packages.${pkgs.system}.default ];
+```
+
+Después: `sudo nixos-rebuild switch --flake .`
+
 ## Activar Jamendo
 
 1. Entrá a https://devportal.jamendo.com y creá una cuenta.
