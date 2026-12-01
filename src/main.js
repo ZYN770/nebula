@@ -40,7 +40,7 @@ const DEFAULTS = {
   wallpaper: "", wallOpacity: 0.6, wallBlur: 0, coverBg: false,
   jamendoId: "", compact: false, crossfade: true,
   glass: "normal", city: "", ytKey: "",
-  lyricsStyle: "centered", lyBlur: 4, lyDim: 0.25,
+  lyricsStyle: "centered", lyBlur: 4, lyDim: 0.25, lyBg: "cover",
 };
 const ACCENTS = ["#8b7cff", "#ff6b9a", "#ff9f43", "#ffd166", "#3ff5c8", "#4cc9f0", "#5aa8ff", "#a0e75a", "#ffffff"];
 let settings = { ...DEFAULTS, ...store.get("settings", {}) };
@@ -62,6 +62,7 @@ function applySettings() {
   root.dataset.theme = themeById(s.theme)?.mode || s.theme;
   root.dataset.glass = s.glass;
   root.dataset.lyrics = s.lyricsStyle;
+  root.dataset.lyBg = s.lyBg;
   root.style.setProperty("--ly-blur", s.lyBlur + "px");
   root.style.setProperty("--ly-dim", s.lyDim);
   root.dataset.compact = s.compact;
@@ -209,6 +210,16 @@ function buildSettingsUI() {
     settings.lyricsStyle = id;
     applySettings();
     placeYouTube();
+  });
+  makeDropdown($("#dd-lybg"), [
+    { id: "cover", name: "Carátula de la canción" },
+    { id: "wallpaper", name: "Mi fondo de pantalla" },
+    { id: "desktop", name: "Escritorio (transparente)" },
+  ], () => settings.lyBg, (id) => {
+    settings.lyBg = id;
+    if (id === "wallpaper" && !settings.wallpaper) toast("Elegí una imagen en Personalizar → Fondo de pantalla");
+    applySettings();
+    setLyArt(lyArtUrl);
   });
   $("#swatches").innerHTML = ACCENTS.map((c) => `<button class="swatch" data-c="${c}" style="background:${c}"></button>`).join("");
   $("#swatches").onclick = (e) => {
@@ -806,6 +817,15 @@ function closeLyrics() {
   cancelAnimationFrame(lyRaf);
 }
 
+/** Pone la carátula en las letras y elige qué va de fondo según el ajuste "Fondo". */
+let lyArtUrl = null;
+function setLyArt(url) {
+  lyArtUrl = url;
+  $("#ly-cover").style.backgroundImage = url ? `url("${url}")` : "none";
+  const bg = settings.lyBg === "wallpaper" && settings.wallpaper ? settings.wallpaper : url;
+  $("#ly-bg").style.backgroundImage = bg ? `url("${bg}")` : "none";
+}
+
 /** Carátula en la mejor calidad disponible (YouTube: 1280×720 si existe). */
 const hiResCache = new Map();
 function hiResCover(t) {
@@ -824,10 +844,8 @@ function hiResCover(t) {
 async function loadLyricsFor(t) {
   $("#ly-title").textContent = t ? t.title : "Nada sonando";
   $("#ly-artist").textContent = t ? t.artist : "Poné una canción para ver la letra";
-  const cover = t?.coverUrl ? `url("${t.coverUrl}")` : "none";
-  $("#ly-cover").style.backgroundImage = cover;
-  $("#ly-bg").style.backgroundImage = cover;
-  if (t?.yt) hiResCover(t).then((u) => u && current()?.id === t.id && ($("#ly-cover").style.backgroundImage = $("#ly-bg").style.backgroundImage = `url("${u}")`));
+  setLyArt(t?.coverUrl || null);
+  if (t?.yt) hiResCover(t).then((u) => u && current()?.id === t.id && setLyArt(u));
   $("#ly-source").textContent = "";
   lyrics = null;
   lyActive = -2;
@@ -843,7 +861,7 @@ async function loadLyricsFor(t) {
     readLocal: tauri ? (path) => tauri.invoke("read_lyrics", { path }) : null,
   }).catch(() => null);
   if (current()?.id !== id) return; // cambió de canción mientras buscaba
-  if (!t.coverUrl) loadCover(t).then((u) => u && current()?.id === id && ($("#ly-cover").style.backgroundImage = $("#ly-bg").style.backgroundImage = `url("${u}")`));
+  if (!t.coverUrl) loadCover(t).then((u) => u && current()?.id === id && setLyArt(u));
   if (!found || !found.lines.length) {
     const tip = t.local ? `<br><span style="font-size:15px">Tip: poné un archivo <b>.lrc</b> con el mismo nombre al lado de la canción.</span>` : "";
     box.innerHTML = `<div class="ly-msg">No encontré la letra de esta canción.${tip}</div>`;

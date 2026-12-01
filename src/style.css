@@ -512,3 +512,14 @@ body.yt-on .brand { width: 212px; }
 /* Más contraste en la línea activa del estilo Centrado */
 :root[data-lyrics="centered"] .ly-line { opacity: 0.32; }
 :root[data-lyrics="centered"] .ly-line.active { opacity: 1; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), 0 0 30px color-mix(in srgb, var(--accent) 55%, transparent); }
+
+/* ---------- Fondo de las letras: "Escritorio" (ventana transparente detrás del panel) ---------- */
+:root[data-ly-bg="desktop"] body.lyrics-open #app,
+:root[data-ly-bg="desktop"] body.lyrics-open #bg-tint,
+:root[data-ly-bg="desktop"] body.lyrics-open #bg-wallpaper,
+:root[data-ly-bg="desktop"] body.lyrics-open #bg-sky,
+:root[data-ly-bg="desktop"] body.lyrics-open #fx { visibility: hidden; }
+:root[data-ly-bg="desktop"] #lyrics-view { background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+:root[data-ly-bg="desktop"] .ly-bg { display: none; }
+:root[data-ly-bg="desktop"][data-lyrics="centered"] .ly-body { background: rgba(14, 14, 18, calc(0.25 + var(--ly-dim))); }
+:root[data-ly-bg="desktop"] .ly-top .icon { background: rgba(0, 0, 0, 0.35); }
