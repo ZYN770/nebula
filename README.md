@@ -8,7 +8,7 @@
 Reproductor de música minimalista para Linux (y pronto Android). Sin anuncios, de código abierto y con ventana transparente.
 
 > [!NOTE]
-> **Proyecto en desarrollo.** Nebula está hecho con IA usando [Claude Code](https://claude.com/claude-code), de Anthropic. Todavía es una versión temprana (0.3), así que puede tener errores y algunas cosas van a cambiar. Si encontrás un problema, abrí un *issue*.
+>  **Proyecto en desarrollo.** Nebula está hecho con IA usando [Claude Code](https://claude.com/claude-code), de Anthropic. Todavía es una versión temprana (0.3), así que puede tener errores y algunas cosas van a cambiar. Si encontrás un problema, abrí un *issue*.
 
 ## Qué trae
 
