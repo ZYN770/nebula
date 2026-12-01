@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "app-commands"
+description = "Funciones propias de Nebula: leer la biblioteca, carátulas, letras y consultar APIs permitidas."
+commands.allow = ["scan_folder", "get_cover", "http_get", "read_lyrics"]

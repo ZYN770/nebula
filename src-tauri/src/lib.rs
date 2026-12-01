@@ -134,6 +134,11 @@ async fn http_get(url: String) -> Result<String, String> {
         match agent.get(parsed.as_str()).call() {
             Ok(res) => res.into_string().map_err(|e| e.to_string()),
             Err(ureq::Error::Status(404, _)) => Err("404".into()),
+            Err(ureq::Error::Status(code, res)) => {
+                // Devolver el cuerpo para que la interfaz sepa el motivo (clave mala, cupo agotado…)
+                let body = res.into_string().unwrap_or_default();
+                Err(format!("{code}: {}", body.chars().take(600).collect::<String>()))
+            }
             Err(e) => Err(e.to_string()),
         }
     })

@@ -424,9 +424,9 @@ async function loadYouTube(query) {
     if (token !== ytToken) return;
     $("#yt-list").innerHTML = "";
     const text = String(e.message || e);
-    msg.innerHTML = /quota/i.test(text)
+    msg.innerHTML = /quota|rateLimit/i.test(text)
       ? "Se acabó el cupo de búsquedas de YouTube por hoy. Mañana se renueva (las búsquedas ya hechas siguen guardadas)."
-      : /key|API_KEY|403|400/i.test(text) ? "La clave de API de YouTube no funciona. Revisala en <b>Personalizar → YouTube</b>." : "No pude buscar en YouTube: " + escapeHtml(text);
+      : /API key|API_KEY|keyInvalid|badRequest|403|400/i.test(text) ? "La clave de API de YouTube no funciona. Revisala en <b>Personalizar → YouTube</b>." : "No pude buscar en YouTube: " + escapeHtml(text);
     msg.classList.remove("hidden");
   }
 }
