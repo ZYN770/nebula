@@ -48,6 +48,7 @@ const root = document.documentElement;
 function applySettings() {
   const s = settings;
   root.style.setProperty("--accent", s.accent);
+  root.style.setProperty("--on-accent", isLight(s.accent) ? "#14121f" : "#ffffff");
   root.style.setProperty("--tint", s.tint);
   root.style.setProperty("--bg-opacity", s.bgOpacity);
   root.style.setProperty("--panel-opacity", s.panelOpacity);
@@ -164,6 +165,13 @@ document.addEventListener("mousemove", (e) => {
     el.style.setProperty("--my", e.clientY - r.top + "px");
   }
 }, { passive: true });
+
+/** true si el color es claro (para poner texto oscuro encima). */
+function isLight(hex) {
+  const n = parseInt(hex.replace("#", "").padEnd(6, "0").slice(0, 6), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return 0.299 * r + 0.587 * g + 0.114 * b > 165;
+}
 
 function updateWallpaper() {
   const cover = settings.coverBg && current()?.coverUrl;
@@ -305,6 +313,7 @@ function pickFiles(accept, directory, cb) {
 // ---------- Jamendo ----------
 const GENRES = [["", "Populares"], ["lofi", "Lo-fi"], ["chillout", "Chill"], ["ambient", "Ambient"], ["electronic", "Electrónica"], ["rock", "Rock"], ["jazz", "Jazz"], ["hiphop", "Hip-hop"], ["pop", "Pop"], ["acoustic", "Acústica"], ["classical", "Clásica"], ["latin", "Latina"]];
 let exploreLoaded = false;
+let exploreToken = 0;
 let exploreTracks = [];
 let genre = "";
 
@@ -313,7 +322,7 @@ async function jamendo(params) {
   const q = new URLSearchParams({ client_id: settings.jamendoId, format: "json", limit: "60", audioformat: "mp32", imagesize: "300", ...params });
   const data = await getJson("https://api.jamendo.com/v3.0/tracks/?" + q);
   if (data.headers?.status !== "success") throw new Error(data.headers?.error_message || "Error de Jamendo");
-  return data.results.map((r) => ({
+  return (data.results || []).filter((r) => r.audio).map((r) => ({
     id: "jam:" + r.id, title: r.name, artist: r.artist_name, album: r.album_name || "",
     duration: r.duration, src: r.audio, coverUrl: r.album_image || r.image, local: false,
   }));
@@ -329,12 +338,25 @@ async function loadExplore(search = "") {
   }
   msg.classList.add("hidden");
   $("#explore-list").innerHTML = `<div class="empty">Cargando…</div>`;
+  const token = ++exploreToken;
   try {
-    const params = search ? { search, order: "relevance" } : genre ? { fuzzytags: genre, order: "popularity_month" } : { order: "popularity_week" };
-    exploreTracks = await jamendo(params);
+    // Si una forma de buscar no trae nada, se prueba la siguiente.
+    const attempts = search
+      ? [{ search, order: "relevance" }, { namesearch: search }, { search }]
+      : genre
+        ? [{ fuzzytags: genre, order: "popularity_total" }, { tags: genre, order: "popularity_total" }, { search: genre }, { fuzzytags: genre }]
+        : [{ order: "popularity_week" }, { order: "popularity_month" }, { order: "popularity_total" }, {}];
+    let tracks = [];
+    for (const params of attempts) {
+      tracks = await jamendo(params);
+      if (tracks.length || token !== exploreToken) break;
+    }
+    if (token !== exploreToken) return; // ya se pidió otra cosa
+    exploreTracks = tracks;
     exploreLoaded = true;
     renderList($("#explore-list"), exploreTracks, "No encontré nada con eso.");
   } catch (e) {
+    if (token !== exploreToken) return;
     $("#explore-list").innerHTML = "";
     msg.innerHTML = e.message === "no-id" ? "Falta el Client ID." : "No pude conectar con Jamendo: " + escapeHtml(e.message);
     msg.classList.remove("hidden");
