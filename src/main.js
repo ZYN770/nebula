@@ -340,16 +340,24 @@ async function loadExplore(search = "") {
   $("#explore-list").innerHTML = `<div class="empty">Cargando…</div>`;
   const token = ++exploreToken;
   try {
-    // Si una forma de buscar no trae nada, se prueba la siguiente.
-    const attempts = search
-      ? [{ search, order: "relevance" }, { namesearch: search }, { search }]
-      : genre
-        ? [{ fuzzytags: genre, order: "popularity_total" }, { tags: genre, order: "popularity_total" }, { search: genre }, { fuzzytags: genre }]
-        : [{ order: "popularity_week" }, { order: "popularity_month" }, { order: "popularity_total" }, {}];
+    // Jamendo a veces devuelve vacío con ciertos parámetros (por ejemplo "order").
+    // Se prueban varias formas y se recuerda cuál funcionó para ir directo la próxima vez.
+    const kind = search ? "search" : genre ? "genre" : "popular";
+    const attempts = {
+      search: [{ search, boost: "popularity_month" }, { search }, { namesearch: search }],
+      genre: [{ fuzzytags: genre, boost: "popularity_month" }, { fuzzytags: genre }, { tags: genre }, { search: genre }],
+      popular: [{ order: "popularity_week_desc" }, { boost: "popularity_week" }, { featured: "1" }, {}],
+    }[kind];
+    const start = Math.min(store.get("jamendoWorks", {})[kind] ?? 0, attempts.length - 1);
+    const order = [...attempts.slice(start), ...attempts.slice(0, start)];
     let tracks = [];
-    for (const params of attempts) {
+    for (const params of order) {
       tracks = await jamendo(params);
-      if (tracks.length || token !== exploreToken) break;
+      if (token !== exploreToken) return;
+      if (tracks.length) {
+        store.set("jamendoWorks", { ...store.get("jamendoWorks", {}), [kind]: attempts.indexOf(params) });
+        break;
+      }
     }
     if (token !== exploreToken) return; // ya se pidió otra cosa
     exploreTracks = tracks;
