@@ -37,11 +37,30 @@ chmod +x Nebula_0.1.0_amd64.AppImage && ./Nebula_0.1.0_amd64.AppImage
 
 ## Blur real del escritorio
 
-La app es transparente: si bajás *Transparencia de la ventana*, ves el escritorio detrás. Para que además se desenfoque:
+La app es transparente: si bajás *Personalizar → Transparencia de la ventana*, ves el escritorio detrás. Para que además se desenfoque:
 
-- **KDE Plasma**: activá *Configuración del sistema → Efectos de escritorio → Desenfoque*. Después creá una regla de ventana para `nebula` con la propiedad *Opacidad activa* o usá el script *Force Blur*.
-- **GNOME**: instalá la extensión *Blur my Shell* y activá *Applications*, agregando Nebula.
-- **Hyprland**: `windowrulev2 = opacity 0.99, class:^(nebula)$` y `decoration:blur:enabled = true`.
+### Hyprland
+
+Hyprland desenfoca solo las ventanas transparentes, así que normalmente funciona sin hacer nada. Revisá que tengas esto en `~/.config/hypr/hyprland.conf`:
+
+```ini
+decoration {
+    blur {
+        enabled = true
+        size = 8
+        passes = 3
+    }
+}
+```
+
+La ventana se llama `nebula`. Lo podés confirmar con `hyprctl clients | grep -i nebula`.
+
+### GNOME
+
+1. Instalá la extensión **Blur my Shell** (desde extensions.gnome.org o con el Gestor de extensiones).
+2. En sus ajustes, andá a la pestaña **Applications** y activala.
+3. En **Whitelist** agregá `nebula`, o usá el botón para elegir la ventana con el mouse.
+4. En Nebula, bajá la transparencia de la ventana a 0.2–0.4.
 
 ## Compilar desde el código
 
