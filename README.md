@@ -46,7 +46,7 @@ inputs.nebula.url = "github:ZYN770/nebula";
 Y en tu `configuration.nix` (o en `home.packages` si usás Home Manager):
 
 ```nix
-environment.systemPackages = [ inputs.nebula.packages.${pkgs.system}.default ];
+environment.systemPackages = [ inputs.nebula.packages.${pkgs.stdenv.hostPlatform.system}.default ];
 ```
 
 Después: `sudo nixos-rebuild switch --flake .`

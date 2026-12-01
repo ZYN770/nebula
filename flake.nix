@@ -10,7 +10,7 @@
     in
     {
       packages = forAll (pkgs: {
-        default = self.packages.${pkgs.system}.nebula;
+        default = self.packages.${pkgs.stdenv.hostPlatform.system}.nebula;
 
         nebula = pkgs.rustPlatform.buildRustPackage (finalAttrs: {
           pname = "nebula";
@@ -61,7 +61,7 @@
       # `nix develop` → entorno para programar Nebula
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
-          inputsFrom = [ self.packages.${pkgs.system}.nebula ];
+          inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.nebula ];
           packages = with pkgs; [ cargo rustc rust-analyzer cargo-tauri nodejs ];
         };
       });
